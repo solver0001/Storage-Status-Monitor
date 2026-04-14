@@ -112,17 +112,16 @@ function formatMemory(bytes: number) {
 
 function Pm2LogViewer({
   serverId,
-  process,
+  processName,
 }: {
   serverId: string;
-  process: Pm2Process;
+  processName: string;
 }) {
   const [logType, setLogType] = useState<"out" | "err">("err");
   const { data, isLoading, refetch } = useGetPm2Logs(
     serverId,
-    process.name,
-    { type: logType, owner: process.owner },
-    { query: { enabled: true } },
+    processName,
+    { type: logType },
   );
 
   return (
@@ -241,7 +240,7 @@ export default function ServerDetail() {
       const result = await (mutator as typeof pm2Restart).mutateAsync({
         id: id!,
         processName: proc.name,
-        data: { owner: proc.owner },
+        data: {},
       });
       toast({
         title: `PM2 ${action} ${result.success ? "succeeded" : "failed"}`,
@@ -701,7 +700,7 @@ export default function ServerDetail() {
                       </div>
                       {isExpanded && (
                         <div className="px-4 pb-4">
-                          <Pm2LogViewer serverId={id!} process={proc} />
+                          <Pm2LogViewer serverId={id!} processName={proc.name} />
                         </div>
                       )}
                     </div>

@@ -9,5 +9,4 @@ import type { GetPm2LogsType } from "./getPm2LogsType";
 
 export type GetPm2LogsParams = {
   type?: GetPm2LogsType;
-  owner: string;
 };

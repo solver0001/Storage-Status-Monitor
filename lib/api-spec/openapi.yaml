@@ -434,11 +434,6 @@ paths:
             type: string
             enum: [out, err]
             default: err
-        - name: owner
-          in: query
-          required: true
-          schema:
-            type: string
       responses:
         "200":
           description: Log tail
@@ -689,11 +684,7 @@ components:
 
     Pm2ActionBody:
       type: object
-      properties:
-        owner:
-          type: string
-      required:
-        - owner
+      properties: {}
 
     Pm2ActionResult:
       type: object

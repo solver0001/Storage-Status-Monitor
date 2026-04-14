@@ -7,5 +7,5 @@
  */
 
 export interface Pm2ActionBody {
-  owner: string;
+  [key: string]: unknown;
 }

@@ -117,7 +117,7 @@ export interface Pm2Process {
 }
 
 export interface Pm2ActionBody {
-  owner: string;
+  [key: string]: unknown;
 }
 
 export interface Pm2ActionResult {
@@ -132,7 +132,6 @@ export interface Pm2Logs {
 
 export type GetPm2LogsParams = {
   type?: GetPm2LogsType;
-  owner: string;
 };
 
 export type GetPm2LogsType =

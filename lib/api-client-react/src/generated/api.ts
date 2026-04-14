@@ -1663,7 +1663,7 @@ export const usePm2Flush = <
 export const getGetPm2LogsUrl = (
   id: string,
   processName: string,
-  params: GetPm2LogsParams,
+  params?: GetPm2LogsParams,
 ) => {
   const normalizedParams = new URLSearchParams();
 
@@ -1683,7 +1683,7 @@ export const getGetPm2LogsUrl = (
 export const getPm2Logs = async (
   id: string,
   processName: string,
-  params: GetPm2LogsParams,
+  params?: GetPm2LogsParams,
   options?: RequestInit,
 ): Promise<Pm2Logs> => {
   return customFetch<Pm2Logs>(getGetPm2LogsUrl(id, processName, params), {
@@ -1709,7 +1709,7 @@ export const getGetPm2LogsQueryOptions = <
 >(
   id: string,
   processName: string,
-  params: GetPm2LogsParams,
+  params?: GetPm2LogsParams,
   options?: {
     query?: UseQueryOptions<
       Awaited<ReturnType<typeof getPm2Logs>>,
@@ -1755,7 +1755,7 @@ export function useGetPm2Logs<
 >(
   id: string,
   processName: string,
-  params: GetPm2LogsParams,
+  params?: GetPm2LogsParams,
   options?: {
     query?: UseQueryOptions<
       Awaited<ReturnType<typeof getPm2Logs>>,

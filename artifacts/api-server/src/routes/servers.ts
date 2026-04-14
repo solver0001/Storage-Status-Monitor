@@ -17,13 +17,9 @@ import {
   CleanupNpmParams,
   GetServerPm2Params,
   Pm2RestartParams,
-  Pm2RestartBody,
   Pm2StopParams,
-  Pm2StopBody,
   Pm2StartParams,
-  Pm2StartBody,
   Pm2FlushParams,
-  Pm2FlushBody,
   GetPm2LogsParams,
   GetPm2LogsQueryParams,
 } from "@workspace/api-zod";
@@ -326,49 +322,51 @@ router.get("/servers/:id/pm2", async (req, res) => {
   res.json(procs);
 });
 
+const PM2_NAME_RE = /^[A-Za-z0-9_-]+$/;
+
 router.post("/servers/:id/pm2/:processName/restart", async (req, res) => {
   const { id, processName } = Pm2RestartParams.parse(req.params);
-  const { owner } = Pm2RestartBody.parse(req.body);
+  if (!PM2_NAME_RE.test(processName)) { res.status(400).json({ error: "Invalid process name" }); return; }
   const conn = await getServerConn(id);
   if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
-  const result = await pm2Action(conn, owner, processName, "restart");
+  const result = await pm2Action(conn, processName, "restart");
   res.json(result);
 });
 
 router.post("/servers/:id/pm2/:processName/stop", async (req, res) => {
   const { id, processName } = Pm2StopParams.parse(req.params);
-  const { owner } = Pm2StopBody.parse(req.body);
+  if (!PM2_NAME_RE.test(processName)) { res.status(400).json({ error: "Invalid process name" }); return; }
   const conn = await getServerConn(id);
   if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
-  const result = await pm2Action(conn, owner, processName, "stop");
+  const result = await pm2Action(conn, processName, "stop");
   res.json(result);
 });
 
 router.post("/servers/:id/pm2/:processName/start", async (req, res) => {
   const { id, processName } = Pm2StartParams.parse(req.params);
-  const { owner } = Pm2StartBody.parse(req.body);
+  if (!PM2_NAME_RE.test(processName)) { res.status(400).json({ error: "Invalid process name" }); return; }
   const conn = await getServerConn(id);
   if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
-  const result = await pm2Action(conn, owner, processName, "start");
+  const result = await pm2Action(conn, processName, "start");
   res.json(result);
 });
 
 router.post("/servers/:id/pm2/:processName/flush", async (req, res) => {
   const { id, processName } = Pm2FlushParams.parse(req.params);
-  const { owner } = Pm2FlushBody.parse(req.body);
+  if (!PM2_NAME_RE.test(processName)) { res.status(400).json({ error: "Invalid process name" }); return; }
   const conn = await getServerConn(id);
   if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
-  const result = await pm2Action(conn, owner, processName, "flush");
+  const result = await pm2Action(conn, processName, "flush");
   res.json(result);
 });
 
 router.get("/servers/:id/pm2/:processName/logs", async (req, res) => {
   const { id, processName } = GetPm2LogsParams.parse(req.params);
-  const { type, owner } = GetPm2LogsQueryParams.parse(req.query);
-  if (!owner) { res.status(400).json({ error: "owner query param required" }); return; }
+  if (!PM2_NAME_RE.test(processName)) { res.status(400).json({ error: "Invalid process name" }); return; }
+  const { type } = GetPm2LogsQueryParams.parse(req.query);
   const conn = await getServerConn(id);
   if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
-  const logs = await getPm2Logs(conn, owner, processName, type as "out" | "err");
+  const logs = await getPm2Logs(conn, processName, type as "out" | "err");
   res.json(logs);
 });
 

@@ -61,6 +61,72 @@ export function runCommand(
   });
 }
 
+export function runCommandWithExitCode(
+  conn: SshConnection,
+  command: string,
+): Promise<{ stdout: string; stderr: string; code: number }> {
+  return new Promise((resolve, reject) => {
+    const client = new Client();
+    let stdout = "";
+    let stderr = "";
+
+    client.on("ready", () => {
+      client.exec(command, (err, stream) => {
+        if (err) {
+          client.end();
+          return reject(err);
+        }
+        stream.on("close", (code: number | null) => {
+          client.end();
+          resolve({ stdout, stderr, code: code ?? 1 });
+        });
+        stream.on("data", (data: Buffer) => {
+          stdout += data.toString();
+        });
+        stream.stderr.on("data", (data: Buffer) => {
+          stderr += data.toString();
+        });
+      });
+    });
+
+    client.on("error", (err) => {
+      reject(err);
+    });
+
+    client.connect(buildConnectConfig(conn));
+  });
+}
+
+async function resolveProcessOwner(
+  conn: SshConnection,
+  processName: string,
+): Promise<string | null> {
+  const homeOut = await runCommand(
+    conn,
+    "ls -d /home/*/.pm2 2>/dev/null | sed 's|/home/||;s|/.pm2||'",
+  ).catch(() => "");
+  const users = homeOut.trim().split("\n").filter(Boolean);
+
+  for (const user of users) {
+    if (!/^[\w\-]+$/.test(user)) continue;
+    try {
+      const out = await runCommand(
+        conn,
+        `sudo -u ${user} bash -c "export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; pm2 jlist 2>/dev/null || echo '[]'"`,
+      );
+      const procs = JSON.parse(out.trim() || "[]");
+      if (Array.isArray(procs)) {
+        const found = procs.find(
+          (p: Record<string, unknown>) => p.name === processName,
+        );
+        if (found) return user;
+      }
+    } catch {
+    }
+  }
+  return null;
+}
+
 export async function testConnection(
   conn: SshConnection,
 ): Promise<{ success: boolean; message: string; latencyMs: number }> {
@@ -334,20 +400,24 @@ export async function getPm2Processes(conn: SshConnection) {
 
 export async function pm2Action(
   conn: SshConnection,
-  owner: string,
   processName: string,
   action: "restart" | "stop" | "start" | "flush" | "delete",
 ): Promise<{ success: boolean; output: string }> {
   if (!/^[\w\-]+$/.test(processName))
     throw new Error("Invalid process name");
-  if (!/^[\w\-]+$/.test(owner)) throw new Error("Invalid owner");
+
+  const owner = await resolveProcessOwner(conn, processName);
+  if (!owner) {
+    return { success: false, output: `Process "${processName}" not found in any PM2 instance.` };
+  }
 
   try {
-    const out = await runCommand(
+    const { stdout, stderr, code } = await runCommandWithExitCode(
       conn,
       `sudo -u ${owner} bash -c "export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; pm2 ${action} ${processName} 2>&1"`,
     );
-    return { success: true, output: out.trim() };
+    const output = (stdout + stderr).trim();
+    return { success: code === 0, output };
   } catch (err) {
     return {
       success: false,
@@ -365,13 +435,16 @@ function shellEscapePath(p: string): string {
 
 export async function getPm2Logs(
   conn: SshConnection,
-  owner: string,
   processName: string,
   type: "out" | "err",
 ): Promise<{ lines: string; logPath: string }> {
   if (!/^[\w\-]+$/.test(processName))
     throw new Error("Invalid process name");
-  if (!/^[\w\-]+$/.test(owner)) throw new Error("Invalid owner");
+
+  const owner = await resolveProcessOwner(conn, processName);
+  if (!owner) {
+    return { lines: `Process "${processName}" not found in any PM2 instance.`, logPath: "" };
+  }
 
   const logSuffix = type === "out" ? "out" : "error";
   const defaultPath = `/home/${owner}/.pm2/logs/${processName}-${logSuffix}.log`;
