@@ -1,0 +1,55 @@
+**Project: Self-Hosted Server Management Dashboard + Furniture Store Deployment**
+
+You are an AI agent on Replit. Build a monorepo (React + Vite frontend, Express backend) to manage a CloudPanel VPS at `161.248.201.222`.
+
+**🔐 CREDENTIALS (Provided by User)**
+- Root SSH: User `root`, Password `[VNC_ROOT_PASSWORD]`
+- Site User `finestfurnitures`: SSH Password `sALKArVFR60clyWTGjkX`
+- Database: Connect via Unix socket `/home/finestfurnitures/pgdata/run`, User `finestfurnitures`, Password `[FINEST_DB_PASSWORD]`
+- CloudPanel Admin: URL `[PROVIDE_IF_AVAILABLE]` (Reference only, DO NOT automate web UI)
+
+**🛠️ TECH STACK**
+- Monorepo with `pnpm workspaces`: `frontend/` (Vite + React + Tailwind + shadcn/ui) and `backend/` (Express + `ws`)
+- Libraries: `node-ssh` (password auth), `ssh2-sftp-client`, `systeminformation`, `postgres`, `xterm.js`
+- Use `shadcn-dashboard-landing-template` for UI layout.
+
+**⚠️ CRITICAL CLARIFICATIONS (Read Before Coding)**
+
+1. **CloudPanel Version:** Assume version `[CLOUDPANEL_VERSION]`. Use appropriate `clpctl` syntax:
+   - v2: `clpctl site:add:nodejs --domainName=...`
+   - v1: `clpctl site:add --type=nodejs ...`
+
+2. **Code Source:** `[CODE_SOURCE]`. If "already_on_vps," navigate to `/home/finestfurnitures/htdocs/finestfurnitures.com/`. If "upload_from_replit," first upload the `artifacts/` folder from this Replit to the VPS.
+
+3. **Domain Fetching:** Use `ls /etc/nginx/sites-enabled/` and parse `.conf` files. Fallback: Query SQLite at `[CLOUDPANEL_DB_PATH]` with `SELECT domainName FROM site`.
+
+4. **PostgreSQL Connection String:** `postgresql://finestfurnitures:[FINEST_DB_PASSWORD]@localhost:5432/finest_furniture?host=/home/finestfurnitures/pgdata/run`
+
+5. **"Not Merged" Definition:** The furniture store frontend must display categories in **three separate sections** (Home, Office, Hospital) based on the `main_category` field from `/api/categories-by-main`.
+
+6. **File Uploads:**
+   - Text files (`.js`, `.conf`): Encode as Base64, send via `node-ssh.execCommand('echo ... | base64 -d > file')`.
+   - Binary files (images): Use `ssh2-sftp-client.put()` with stream to avoid memory issues.
+
+7. **Image Background Removal:** **Skip processing.** Assume 20 key product images are already transparent PNGs provided by user. Only upload them to `/uploads/products/`.
+
+8. **PM2 Ecosystem File Path:** `/home/finestfurnitures/htdocs/finestfurnitures.com/ecosystem.config.js`.
+
+9. **Firewall Presets:** Allow ports: 22, 80, 443, **9001**.
+
+10. **Cron Logs:** Use `grep CRON /var/log/syslog` to fetch entries.
+
+11. **NVM Commands (as root):** Execute as `sudo -u finestfurnitures -i nvm ls`.
+
+12. **SSL Renewal:** Use `clpctl letsencrypt:install`. Do not create duplicate cron jobs; CloudPanel handles renewal automatically.
+
+13. **Disk Alerts:** Warning at 75% usage, Critical at 90%.
+
+14. **Web UI Automation:** **NEVER** attempt to log into CloudPanel web interface. Use `clpctl` CLI exclusively.
+
+**📋 FEATURE IMPLEMENTATION CHECKLIST**
+
+[Include all feature sections from previous prompt: System Monitoring, File Manager, Nginx/UFW, Site/Domain CRUD, Database Management, PM2, System Update Terminal, Furniture Store Deployment with seeding and image upload.]
+
+**💾 FINAL OUTPUT**
+Provide complete Replit project code with detailed comments, especially around security (command injection prevention, credential handling). Include a `README.md` explaining `.env` setup.
