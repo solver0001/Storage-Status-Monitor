@@ -97,35 +97,6 @@ export function runCommandWithExitCode(
   });
 }
 
-async function resolveProcessOwner(
-  conn: SshConnection,
-  processName: string,
-): Promise<string | null> {
-  const homeOut = await runCommand(
-    conn,
-    "ls -d /home/*/.pm2 2>/dev/null | sed 's|/home/||;s|/.pm2||'",
-  ).catch(() => "");
-  const users = homeOut.trim().split("\n").filter(Boolean);
-
-  for (const user of users) {
-    if (!/^[\w\-]+$/.test(user)) continue;
-    try {
-      const out = await runCommand(
-        conn,
-        `sudo -u ${user} bash -c "export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; pm2 jlist 2>/dev/null || echo '[]'"`,
-      );
-      const procs = JSON.parse(out.trim() || "[]");
-      if (Array.isArray(procs)) {
-        const found = procs.find(
-          (p: Record<string, unknown>) => p.name === processName,
-        );
-        if (found) return user;
-      }
-    } catch {
-    }
-  }
-  return null;
-}
 
 export async function testConnection(
   conn: SshConnection,
