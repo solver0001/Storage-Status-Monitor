@@ -223,11 +223,24 @@ export default function ServerDetail() {
     proc: Pm2Process,
     action: "restart" | "stop" | "start" | "flush",
   ) => {
+    const labels: Record<typeof action, string> = {
+      restart: "Restart",
+      stop: "Stop",
+      start: "Start",
+      flush: "Flush logs",
+    };
+    const confirmMsg =
+      action === "flush"
+        ? `Clear all logs for "${proc.name}"? This cannot be undone.`
+        : `${labels[action]} the process "${proc.name}" (${proc.owner})?`;
+    if (!window.confirm(confirmMsg)) return;
+
     const mutators = { restart: pm2Restart, stop: pm2Stop, start: pm2Start, flush: pm2Flush };
     const mutator = mutators[action];
     try {
-      const result = await mutator.mutateAsync({
-        params: { id: id!, processName: proc.name },
+      const result = await (mutator as typeof pm2Restart).mutateAsync({
+        id: id!,
+        processName: proc.name,
         data: { owner: proc.owner },
       });
       toast({

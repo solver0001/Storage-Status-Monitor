@@ -356,6 +356,13 @@ export async function pm2Action(
   }
 }
 
+function shellEscapePath(p: string): string {
+  if (!/^[\w\-./~@]+$/.test(p)) {
+    throw new Error(`Unsafe path detected: ${p}`);
+  }
+  return p;
+}
+
 export async function getPm2Logs(
   conn: SshConnection,
   owner: string,
@@ -392,9 +399,16 @@ export async function getPm2Logs(
   } catch {
   }
 
+  let safePath: string;
+  try {
+    safePath = shellEscapePath(logPath);
+  } catch {
+    return { lines: `(unsafe log path rejected)`, logPath };
+  }
+
   const lines = await runCommand(
     conn,
-    `tail -n 200 "${logPath}" 2>/dev/null || echo "(log file not found: ${logPath})"`,
+    `sudo -u ${owner} tail -n 200 ${safePath} 2>/dev/null || echo "(log file not found: ${safePath})"`,
   );
   return { lines: lines.trim(), logPath };
 }
