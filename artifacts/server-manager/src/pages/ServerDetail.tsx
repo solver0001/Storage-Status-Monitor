@@ -16,6 +16,7 @@ import {
   usePm2Stop,
   usePm2Start,
   usePm2Flush,
+  usePm2Delete,
   useGetPm2Logs,
   type Pm2Process,
 } from "@workspace/api-client-react";
@@ -113,15 +114,17 @@ function formatMemory(bytes: number) {
 function Pm2LogViewer({
   serverId,
   processName,
+  owner,
 }: {
   serverId: string;
   processName: string;
+  owner: string;
 }) {
   const [logType, setLogType] = useState<"out" | "err">("err");
   const { data, isLoading, refetch } = useGetPm2Logs(
     serverId,
     processName,
-    { type: logType },
+    { type: logType, owner },
   );
 
   return (
@@ -218,29 +221,34 @@ export default function ServerDetail() {
     }
   };
 
+  const pm2Delete = usePm2Delete();
+
   const handlePm2Action = async (
     proc: Pm2Process,
-    action: "restart" | "stop" | "start" | "flush",
+    action: "restart" | "stop" | "start" | "flush" | "delete",
   ) => {
     const labels: Record<typeof action, string> = {
       restart: "Restart",
       stop: "Stop",
       start: "Start",
       flush: "Flush logs",
+      delete: "Delete",
     };
     const confirmMsg =
       action === "flush"
         ? `Clear all logs for "${proc.name}"? This cannot be undone.`
+        : action === "delete"
+        ? `Permanently delete process "${proc.name}" (${proc.owner}) from PM2? This cannot be undone.`
         : `${labels[action]} the process "${proc.name}" (${proc.owner})?`;
     if (!window.confirm(confirmMsg)) return;
 
-    const mutators = { restart: pm2Restart, stop: pm2Stop, start: pm2Start, flush: pm2Flush };
+    const mutators = { restart: pm2Restart, stop: pm2Stop, start: pm2Start, flush: pm2Flush, delete: pm2Delete };
     const mutator = mutators[action];
     try {
       const result = await (mutator as typeof pm2Restart).mutateAsync({
         id: id!,
         processName: proc.name,
-        data: {},
+        data: { owner: proc.owner },
       });
       toast({
         title: `PM2 ${action} ${result.success ? "succeeded" : "failed"}`,
@@ -621,7 +629,8 @@ export default function ServerDetail() {
                     pm2Restart.isPending ||
                     pm2Stop.isPending ||
                     pm2Start.isPending ||
-                    pm2Flush.isPending;
+                    pm2Flush.isPending ||
+                    pm2Delete.isPending;
                   return (
                     <div key={`${proc.owner}-${proc.name}`} className="rounded border border-border bg-card overflow-hidden">
                       <div className="flex items-center gap-3 px-4 py-3">
@@ -684,6 +693,14 @@ export default function ServerDetail() {
                             <Eraser className="w-3.5 h-3.5" />
                           </button>
                           <button
+                            onClick={() => handlePm2Action(proc, "delete")}
+                            disabled={isWorking}
+                            title="Delete process"
+                            className="p-1.5 rounded border border-border hover:border-destructive/60 hover:text-destructive transition-colors disabled:opacity-40"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
                             onClick={() =>
                               setExpandedPm2(isExpanded ? null : proc.name)
                             }
@@ -700,7 +717,7 @@ export default function ServerDetail() {
                       </div>
                       {isExpanded && (
                         <div className="px-4 pb-4">
-                          <Pm2LogViewer serverId={id!} processName={proc.name} />
+                          <Pm2LogViewer serverId={id!} processName={proc.name} owner={proc.owner} />
                         </div>
                       )}
                     </div>

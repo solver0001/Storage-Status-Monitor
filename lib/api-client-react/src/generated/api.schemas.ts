@@ -117,7 +117,8 @@ export interface Pm2Process {
 }
 
 export interface Pm2ActionBody {
-  [key: string]: unknown;
+  /** Linux user who owns the PM2 process */
+  owner: string;
 }
 
 export interface Pm2ActionResult {
@@ -132,6 +133,7 @@ export interface Pm2Logs {
 
 export type GetPm2LogsParams = {
   type?: GetPm2LogsType;
+  owner: string;
 };
 
 export type GetPm2LogsType =

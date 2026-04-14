@@ -235,7 +235,9 @@ export const Pm2RestartParams = zod.object({
   processName: zod.coerce.string(),
 });
 
-export const Pm2RestartBody = zod.object({}).passthrough();
+export const Pm2RestartBody = zod.object({
+  owner: zod.string().describe("Linux user who owns the PM2 process"),
+});
 
 export const Pm2RestartResponse = zod.object({
   success: zod.boolean(),
@@ -250,7 +252,9 @@ export const Pm2StopParams = zod.object({
   processName: zod.coerce.string(),
 });
 
-export const Pm2StopBody = zod.object({}).passthrough();
+export const Pm2StopBody = zod.object({
+  owner: zod.string().describe("Linux user who owns the PM2 process"),
+});
 
 export const Pm2StopResponse = zod.object({
   success: zod.boolean(),
@@ -265,7 +269,9 @@ export const Pm2StartParams = zod.object({
   processName: zod.coerce.string(),
 });
 
-export const Pm2StartBody = zod.object({}).passthrough();
+export const Pm2StartBody = zod.object({
+  owner: zod.string().describe("Linux user who owns the PM2 process"),
+});
 
 export const Pm2StartResponse = zod.object({
   success: zod.boolean(),
@@ -280,9 +286,28 @@ export const Pm2FlushParams = zod.object({
   processName: zod.coerce.string(),
 });
 
-export const Pm2FlushBody = zod.object({}).passthrough();
+export const Pm2FlushBody = zod.object({
+  owner: zod.string().describe("Linux user who owns the PM2 process"),
+});
 
 export const Pm2FlushResponse = zod.object({
+  success: zod.boolean(),
+  output: zod.string(),
+});
+
+/**
+ * @summary Delete (remove) a PM2 process
+ */
+export const Pm2DeleteParams = zod.object({
+  id: zod.coerce.string(),
+  processName: zod.coerce.string(),
+});
+
+export const Pm2DeleteBody = zod.object({
+  owner: zod.string().describe("Linux user who owns the PM2 process"),
+});
+
+export const Pm2DeleteResponse = zod.object({
   success: zod.boolean(),
   output: zod.string(),
 });
@@ -299,6 +324,7 @@ export const getPm2LogsQueryTypeDefault = `err`;
 
 export const GetPm2LogsQueryParams = zod.object({
   type: zod.enum(["out", "err"]).default(getPm2LogsQueryTypeDefault),
+  owner: zod.coerce.string(),
 });
 
 export const GetPm2LogsResponse = zod.object({

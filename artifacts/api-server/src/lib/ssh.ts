@@ -398,17 +398,39 @@ export async function getPm2Processes(conn: SshConnection) {
   });
 }
 
+async function verifyProcessOwner(
+  conn: SshConnection,
+  owner: string,
+  processName: string,
+): Promise<boolean> {
+  if (!/^[\w\-]+$/.test(owner)) return false;
+  try {
+    const out = await runCommand(
+      conn,
+      `sudo -u ${owner} bash -c "export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; pm2 jlist 2>/dev/null || echo '[]'"`,
+    );
+    const procs = JSON.parse(out.trim() || "[]");
+    if (!Array.isArray(procs)) return false;
+    return procs.some((p: Record<string, unknown>) => p.name === processName);
+  } catch {
+    return false;
+  }
+}
+
 export async function pm2Action(
   conn: SshConnection,
+  owner: string,
   processName: string,
   action: "restart" | "stop" | "start" | "flush" | "delete",
 ): Promise<{ success: boolean; output: string }> {
   if (!/^[\w\-]+$/.test(processName))
     throw new Error("Invalid process name");
+  if (!/^[\w\-]+$/.test(owner))
+    throw new Error("Invalid owner");
 
-  const owner = await resolveProcessOwner(conn, processName);
-  if (!owner) {
-    return { success: false, output: `Process "${processName}" not found in any PM2 instance.` };
+  const valid = await verifyProcessOwner(conn, owner, processName);
+  if (!valid) {
+    return { success: false, output: `Process "${processName}" not found for user "${owner}".` };
   }
 
   try {
@@ -435,15 +457,18 @@ function shellEscapePath(p: string): string {
 
 export async function getPm2Logs(
   conn: SshConnection,
+  owner: string,
   processName: string,
   type: "out" | "err",
 ): Promise<{ lines: string; logPath: string }> {
   if (!/^[\w\-]+$/.test(processName))
     throw new Error("Invalid process name");
+  if (!/^[\w\-]+$/.test(owner))
+    throw new Error("Invalid owner");
 
-  const owner = await resolveProcessOwner(conn, processName);
-  if (!owner) {
-    return { lines: `Process "${processName}" not found in any PM2 instance.`, logPath: "" };
+  const valid = await verifyProcessOwner(conn, owner, processName);
+  if (!valid) {
+    return { lines: `Process "${processName}" not found for user "${owner}".`, logPath: "" };
   }
 
   const logSuffix = type === "out" ? "out" : "error";

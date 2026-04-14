@@ -7,5 +7,6 @@
  */
 
 export interface Pm2ActionBody {
-  [key: string]: unknown;
+  /** Linux user who owns the PM2 process */
+  owner: string;
 }

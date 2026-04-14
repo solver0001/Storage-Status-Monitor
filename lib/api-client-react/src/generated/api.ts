@@ -1658,12 +1658,100 @@ export const usePm2Flush = <
 };
 
 /**
+ * @summary Delete (remove) a PM2 process
+ */
+export const getPm2DeleteUrl = (id: string, processName: string) => {
+  return `/api/servers/${id}/pm2/${processName}/delete`;
+};
+
+export const pm2Delete = async (
+  id: string,
+  processName: string,
+  pm2ActionBody: Pm2ActionBody,
+  options?: RequestInit,
+): Promise<Pm2ActionResult> => {
+  return customFetch<Pm2ActionResult>(getPm2DeleteUrl(id, processName), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(pm2ActionBody),
+  });
+};
+
+export const getPm2DeleteMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pm2Delete>>,
+    TError,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pm2Delete>>,
+  TError,
+  { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+  TContext
+> => {
+  const mutationKey = ["pm2Delete"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pm2Delete>>,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> }
+  > = (props) => {
+    const { id, processName, data } = props ?? {};
+
+    return pm2Delete(id, processName, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type Pm2DeleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pm2Delete>>
+>;
+export type Pm2DeleteMutationBody = BodyType<Pm2ActionBody>;
+export type Pm2DeleteMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Delete (remove) a PM2 process
+ */
+export const usePm2Delete = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pm2Delete>>,
+    TError,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof pm2Delete>>,
+  TError,
+  { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+  TContext
+> => {
+  return useMutation(getPm2DeleteMutationOptions(options));
+};
+
+/**
  * @summary Get last 200 lines of a PM2 process log
  */
 export const getGetPm2LogsUrl = (
   id: string,
   processName: string,
-  params?: GetPm2LogsParams,
+  params: GetPm2LogsParams,
 ) => {
   const normalizedParams = new URLSearchParams();
 
@@ -1683,7 +1771,7 @@ export const getGetPm2LogsUrl = (
 export const getPm2Logs = async (
   id: string,
   processName: string,
-  params?: GetPm2LogsParams,
+  params: GetPm2LogsParams,
   options?: RequestInit,
 ): Promise<Pm2Logs> => {
   return customFetch<Pm2Logs>(getGetPm2LogsUrl(id, processName, params), {
@@ -1709,7 +1797,7 @@ export const getGetPm2LogsQueryOptions = <
 >(
   id: string,
   processName: string,
-  params?: GetPm2LogsParams,
+  params: GetPm2LogsParams,
   options?: {
     query?: UseQueryOptions<
       Awaited<ReturnType<typeof getPm2Logs>>,
@@ -1755,7 +1843,7 @@ export function useGetPm2Logs<
 >(
   id: string,
   processName: string,
-  params?: GetPm2LogsParams,
+  params: GetPm2LogsParams,
   options?: {
     query?: UseQueryOptions<
       Awaited<ReturnType<typeof getPm2Logs>>,
