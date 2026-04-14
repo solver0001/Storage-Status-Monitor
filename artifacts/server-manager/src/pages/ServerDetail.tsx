@@ -11,6 +11,13 @@ import {
   useCleanupApt,
   useCleanupNpm,
   useTestServerConnection,
+  useGetServerPm2,
+  usePm2Restart,
+  usePm2Stop,
+  usePm2Start,
+  usePm2Flush,
+  useGetPm2Logs,
+  type Pm2Process,
 } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -29,13 +36,20 @@ import {
   XCircle,
   Loader2,
   Terminal,
+  Play,
+  Square,
+  RotateCcw,
+  Eraser,
+  ChevronDown,
+  ChevronUp,
+  AlertTriangle,
 } from "lucide-react";
 
 function DiskBar({ percent }: { percent: number }) {
   const color =
-    percent > 85
+    percent >= 90
       ? "bg-destructive"
-      : percent > 70
+      : percent >= 75
       ? "bg-yellow-500"
       : "bg-green-500";
   return (
@@ -71,12 +85,94 @@ function StatCard({
   );
 }
 
-type Tab = "overview" | "sites" | "logs" | "processes" | "cleanup";
+type Tab = "overview" | "sites" | "logs" | "processes" | "pm2" | "cleanup";
+
+function Pm2StatusBadge({ status }: { status: string }) {
+  const styles: Record<string, string> = {
+    online: "bg-green-500/15 text-green-400 border-green-500/30",
+    stopped: "bg-zinc-500/15 text-zinc-400 border-zinc-500/30",
+    errored: "bg-destructive/15 text-destructive border-destructive/30",
+    stopping: "bg-yellow-500/15 text-yellow-400 border-yellow-500/30",
+    launching: "bg-blue-500/15 text-blue-400 border-blue-500/30",
+  };
+  const cls = styles[status] ?? "bg-zinc-500/15 text-zinc-400 border-zinc-500/30";
+  return (
+    <span className={`inline-flex items-center px-2 py-0.5 rounded border text-xs font-mono font-semibold ${cls}`}>
+      {status}
+    </span>
+  );
+}
+
+function formatMemory(bytes: number) {
+  if (!bytes) return "0 MB";
+  const mb = bytes / 1024 / 1024;
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  return `${mb.toFixed(0)} MB`;
+}
+
+function Pm2LogViewer({
+  serverId,
+  process,
+}: {
+  serverId: string;
+  process: Pm2Process;
+}) {
+  const [logType, setLogType] = useState<"out" | "err">("err");
+  const { data, isLoading, refetch } = useGetPm2Logs(
+    serverId,
+    process.name,
+    { type: logType, owner: process.owner },
+    { query: { enabled: true } },
+  );
+
+  return (
+    <div className="mt-3 rounded border border-border bg-background">
+      <div className="flex items-center justify-between px-3 py-2 border-b border-border">
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground font-mono">
+            {data?.logPath ?? "..."}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="flex rounded border border-border overflow-hidden">
+            {(["err", "out"] as const).map((t) => (
+              <button
+                key={t}
+                onClick={() => setLogType(t)}
+                className={`px-3 py-1 text-xs font-mono transition-colors ${
+                  logType === t
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {t === "err" ? "stderr" : "stdout"}
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => refetch()}
+            className="p-1.5 rounded border border-border hover:border-primary/40 transition-colors"
+          >
+            <RefreshCw className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+      {isLoading ? (
+        <div className="p-4 text-center text-muted-foreground text-xs">Loading logs...</div>
+      ) : (
+        <pre className="p-3 text-xs font-mono text-muted-foreground overflow-auto max-h-64 whitespace-pre-wrap break-all">
+          {data?.lines || "(empty)"}
+        </pre>
+      )}
+    </div>
+  );
+}
 
 export default function ServerDetail() {
   const { id } = useParams<{ id: string }>();
   const [tab, setTab] = useState<Tab>("overview");
   const { toast } = useToast();
+  const [expandedPm2, setExpandedPm2] = useState<string | null>(null);
 
   const { data: server, isLoading: loadingServer } = useGetServer(id!, {
     query: { enabled: !!id },
@@ -97,10 +193,18 @@ export default function ServerDetail() {
     query: { enabled: !!id && tab === "processes" },
   });
 
+  const { data: pm2List, isLoading: loadingPm2, refetch: refetchPm2 } = useGetServerPm2(id!, {
+    query: { enabled: !!id && tab === "pm2" },
+  });
+
   const testConnection = useTestServerConnection();
   const cleanupLogs = useCleanupLogs();
   const cleanupApt = useCleanupApt();
   const cleanupNpm = useCleanupNpm();
+  const pm2Restart = usePm2Restart();
+  const pm2Stop = usePm2Stop();
+  const pm2Start = usePm2Start();
+  const pm2Flush = usePm2Flush();
 
   const [testResult, setTestResult] = useState<{ success: boolean; message: string; latencyMs?: number } | null>(null);
   const [cleanupResults, setCleanupResults] = useState<Record<string, { success: boolean; message: string; freedHuman: string }>>({});
@@ -112,6 +216,28 @@ export default function ServerDetail() {
       setTestResult(result);
     } catch {
       setTestResult({ success: false, message: "Connection test failed" });
+    }
+  };
+
+  const handlePm2Action = async (
+    proc: Pm2Process,
+    action: "restart" | "stop" | "start" | "flush",
+  ) => {
+    const mutators = { restart: pm2Restart, stop: pm2Stop, start: pm2Start, flush: pm2Flush };
+    const mutator = mutators[action];
+    try {
+      const result = await mutator.mutateAsync({
+        params: { id: id!, processName: proc.name },
+        data: { owner: proc.owner },
+      });
+      toast({
+        title: `PM2 ${action} ${result.success ? "succeeded" : "failed"}`,
+        description: result.output.slice(0, 120) || `${proc.name} ${action}`,
+        variant: result.success ? "default" : "destructive",
+      });
+      refetchPm2();
+    } catch {
+      toast({ title: `PM2 ${action} failed`, variant: "destructive" });
     }
   };
 
@@ -133,6 +259,7 @@ export default function ServerDetail() {
     { id: "sites", label: "Sites", icon: Globe },
     { id: "logs", label: "Logs", icon: FileText },
     { id: "processes", label: "Processes", icon: Terminal },
+    { id: "pm2", label: "PM2", icon: Play },
     { id: "cleanup", label: "Cleanup", icon: Trash2 },
   ];
 
@@ -197,7 +324,15 @@ export default function ServerDetail() {
       </header>
 
       {disk && (
-        <div className="border-b border-border px-6 py-3 bg-card/50">
+        <div
+          className={`border-b px-6 py-3 ${
+            disk.usedPercent >= 90
+              ? "border-destructive/40 bg-destructive/5"
+              : disk.usedPercent >= 75
+              ? "border-yellow-500/30 bg-yellow-500/5"
+              : "border-border bg-card/50"
+          }`}
+        >
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <HardDrive className="w-3.5 h-3.5" />
@@ -208,10 +343,10 @@ export default function ServerDetail() {
             </div>
             <span
               className={`text-xs font-mono font-semibold ${
-                disk.usedPercent > 85
+                disk.usedPercent >= 90
                   ? "text-destructive"
-                  : disk.usedPercent > 70
-                  ? "text-yellow-500"
+                  : disk.usedPercent >= 75
+                  ? "text-yellow-400"
                   : "text-green-400"
               }`}
             >
@@ -220,6 +355,18 @@ export default function ServerDetail() {
             <span className="text-xs text-muted-foreground font-mono">
               {disk.usedGb.toFixed(1)} / {disk.totalGb.toFixed(1)} GB used
             </span>
+            {disk.usedPercent >= 90 && (
+              <span className="flex items-center gap-1 text-xs font-bold text-destructive uppercase tracking-wider">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                DISK CRITICAL
+              </span>
+            )}
+            {disk.usedPercent >= 75 && disk.usedPercent < 90 && (
+              <span className="flex items-center gap-1 text-xs font-bold text-yellow-400 uppercase tracking-wider">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                DISK WARNING
+              </span>
+            )}
           </div>
         </div>
       )}
@@ -419,6 +566,134 @@ export default function ServerDetail() {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === "pm2" && (
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
+                PM2 Process Manager
+              </h2>
+              <button
+                onClick={() => refetchPm2()}
+                className="flex items-center gap-2 border border-border bg-card text-xs px-3 py-1.5 rounded hover:border-primary/40 transition-colors"
+              >
+                <RefreshCw className="w-3 h-3" />
+                Refresh
+              </button>
+            </div>
+
+            {loadingPm2 && (
+              <div className="space-y-2">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="h-16 rounded border border-border bg-card animate-pulse" />
+                ))}
+              </div>
+            )}
+
+            {pm2List && pm2List.length === 0 && (
+              <div className="text-center py-12 text-muted-foreground text-sm">
+                No PM2 processes found. PM2 must be installed and running for at least one user under /home/*.
+              </div>
+            )}
+
+            {pm2List && pm2List.length > 0 && (
+              <div className="space-y-2">
+                {pm2List.map((proc) => {
+                  const isExpanded = expandedPm2 === proc.name;
+                  const isOnline = proc.status === "online";
+                  const isWorking =
+                    pm2Restart.isPending ||
+                    pm2Stop.isPending ||
+                    pm2Start.isPending ||
+                    pm2Flush.isPending;
+                  return (
+                    <div key={`${proc.owner}-${proc.name}`} className="rounded border border-border bg-card overflow-hidden">
+                      <div className="flex items-center gap-3 px-4 py-3">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <span className="font-mono text-sm font-semibold text-foreground truncate">
+                            {proc.name}
+                          </span>
+                          <Pm2StatusBadge status={proc.status} />
+                          <span className="text-xs text-muted-foreground font-mono hidden sm:inline">
+                            #{proc.id} · {proc.owner}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-4 text-xs font-mono text-muted-foreground shrink-0">
+                          <span title="CPU">
+                            <span className={proc.cpu > 50 ? "text-destructive" : proc.cpu > 20 ? "text-yellow-400" : ""}>
+                              {proc.cpu.toFixed(1)}%
+                            </span>
+                            {" CPU"}
+                          </span>
+                          <span title="Memory">{formatMemory(proc.memory)}</span>
+                          {proc.uptime && <span title="Uptime">{proc.uptime}</span>}
+                          <span title="Restarts" className={proc.restarts > 5 ? "text-yellow-400" : ""}>
+                            {proc.restarts} restarts
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => handlePm2Action(proc, "restart")}
+                            disabled={isWorking}
+                            title="Restart"
+                            className="p-1.5 rounded border border-border hover:border-primary/40 hover:text-primary transition-colors disabled:opacity-40"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                          {isOnline ? (
+                            <button
+                              onClick={() => handlePm2Action(proc, "stop")}
+                              disabled={isWorking}
+                              title="Stop"
+                              className="p-1.5 rounded border border-border hover:border-destructive/40 hover:text-destructive transition-colors disabled:opacity-40"
+                            >
+                              <Square className="w-3.5 h-3.5" />
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => handlePm2Action(proc, "start")}
+                              disabled={isWorking}
+                              title="Start"
+                              className="p-1.5 rounded border border-border hover:border-green-500/40 hover:text-green-400 transition-colors disabled:opacity-40"
+                            >
+                              <Play className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            onClick={() => handlePm2Action(proc, "flush")}
+                            disabled={isWorking}
+                            title="Flush logs"
+                            className="p-1.5 rounded border border-border hover:border-yellow-500/40 hover:text-yellow-400 transition-colors disabled:opacity-40"
+                          >
+                            <Eraser className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            onClick={() =>
+                              setExpandedPm2(isExpanded ? null : proc.name)
+                            }
+                            title="View logs"
+                            className="p-1.5 rounded border border-border hover:border-primary/40 transition-colors"
+                          >
+                            {isExpanded ? (
+                              <ChevronUp className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                      {isExpanded && (
+                        <div className="px-4 pb-4">
+                          <Pm2LogViewer serverId={id!} process={proc} />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

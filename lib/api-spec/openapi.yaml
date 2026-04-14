@@ -270,6 +270,183 @@ paths:
               schema:
                 $ref: "#/components/schemas/CleanupResult"
 
+  /servers/{id}/pm2:
+    get:
+      operationId: getServerPm2
+      tags: [servers]
+      summary: List all PM2 processes across all users
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: PM2 process list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Pm2Process"
+
+  /servers/{id}/pm2/{processName}/restart:
+    post:
+      operationId: pm2Restart
+      tags: [servers]
+      summary: Restart a PM2 process
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: processName
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Pm2ActionBody"
+      responses:
+        "200":
+          description: Action result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pm2ActionResult"
+
+  /servers/{id}/pm2/{processName}/stop:
+    post:
+      operationId: pm2Stop
+      tags: [servers]
+      summary: Stop a PM2 process
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: processName
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Pm2ActionBody"
+      responses:
+        "200":
+          description: Action result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pm2ActionResult"
+
+  /servers/{id}/pm2/{processName}/start:
+    post:
+      operationId: pm2Start
+      tags: [servers]
+      summary: Start a stopped PM2 process
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: processName
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Pm2ActionBody"
+      responses:
+        "200":
+          description: Action result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pm2ActionResult"
+
+  /servers/{id}/pm2/{processName}/flush:
+    post:
+      operationId: pm2Flush
+      tags: [servers]
+      summary: Flush (clear) logs for a PM2 process
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: processName
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Pm2ActionBody"
+      responses:
+        "200":
+          description: Action result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pm2ActionResult"
+
+  /servers/{id}/pm2/{processName}/logs:
+    get:
+      operationId: getPm2Logs
+      tags: [servers]
+      summary: Get last 200 lines of a PM2 process log
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: processName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [out, err]
+            default: err
+        - name: owner
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Log tail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pm2Logs"
+
 components:
   schemas:
     HealthStatus:
@@ -471,3 +648,71 @@ components:
       required:
         - success
         - message
+
+    Pm2Process:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        status:
+          type: string
+        uptime:
+          type: string
+          nullable: true
+        restarts:
+          type: integer
+        cpu:
+          type: number
+        memory:
+          type: integer
+        pid:
+          type: integer
+          nullable: true
+        owner:
+          type: string
+        outLog:
+          type: string
+          nullable: true
+        errLog:
+          type: string
+          nullable: true
+      required:
+        - id
+        - name
+        - status
+        - restarts
+        - cpu
+        - memory
+        - owner
+
+    Pm2ActionBody:
+      type: object
+      properties:
+        owner:
+          type: string
+      required:
+        - owner
+
+    Pm2ActionResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        output:
+          type: string
+      required:
+        - success
+        - output
+
+    Pm2Logs:
+      type: object
+      properties:
+        lines:
+          type: string
+        logPath:
+          type: string
+      required:
+        - lines
+        - logPath

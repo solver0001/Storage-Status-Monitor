@@ -101,3 +101,44 @@ export interface CleanupResult {
   freedBytes?: number;
   freedHuman?: string;
 }
+
+export interface Pm2Process {
+  id: number;
+  name: string;
+  status: string;
+  uptime?: string | null;
+  restarts: number;
+  cpu: number;
+  memory: number;
+  pid?: number | null;
+  owner: string;
+  outLog?: string | null;
+  errLog?: string | null;
+}
+
+export interface Pm2ActionBody {
+  owner: string;
+}
+
+export interface Pm2ActionResult {
+  success: boolean;
+  output: string;
+}
+
+export interface Pm2Logs {
+  lines: string;
+  logPath: string;
+}
+
+export type GetPm2LogsParams = {
+  type?: GetPm2LogsType;
+  owner: string;
+};
+
+export type GetPm2LogsType =
+  (typeof GetPm2LogsType)[keyof typeof GetPm2LogsType];
+
+export const GetPm2LogsType = {
+  out: "out",
+  err: "err",
+} as const;

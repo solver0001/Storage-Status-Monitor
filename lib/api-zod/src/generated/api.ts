@@ -204,3 +204,113 @@ export const CleanupNpmResponse = zod.object({
   freedBytes: zod.number().optional(),
   freedHuman: zod.string().optional(),
 });
+
+/**
+ * @summary List all PM2 processes across all users
+ */
+export const GetServerPm2Params = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetServerPm2ResponseItem = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  status: zod.string(),
+  uptime: zod.string().nullish(),
+  restarts: zod.number(),
+  cpu: zod.number(),
+  memory: zod.number(),
+  pid: zod.number().nullish(),
+  owner: zod.string(),
+  outLog: zod.string().nullish(),
+  errLog: zod.string().nullish(),
+});
+export const GetServerPm2Response = zod.array(GetServerPm2ResponseItem);
+
+/**
+ * @summary Restart a PM2 process
+ */
+export const Pm2RestartParams = zod.object({
+  id: zod.coerce.string(),
+  processName: zod.coerce.string(),
+});
+
+export const Pm2RestartBody = zod.object({
+  owner: zod.string(),
+});
+
+export const Pm2RestartResponse = zod.object({
+  success: zod.boolean(),
+  output: zod.string(),
+});
+
+/**
+ * @summary Stop a PM2 process
+ */
+export const Pm2StopParams = zod.object({
+  id: zod.coerce.string(),
+  processName: zod.coerce.string(),
+});
+
+export const Pm2StopBody = zod.object({
+  owner: zod.string(),
+});
+
+export const Pm2StopResponse = zod.object({
+  success: zod.boolean(),
+  output: zod.string(),
+});
+
+/**
+ * @summary Start a stopped PM2 process
+ */
+export const Pm2StartParams = zod.object({
+  id: zod.coerce.string(),
+  processName: zod.coerce.string(),
+});
+
+export const Pm2StartBody = zod.object({
+  owner: zod.string(),
+});
+
+export const Pm2StartResponse = zod.object({
+  success: zod.boolean(),
+  output: zod.string(),
+});
+
+/**
+ * @summary Flush (clear) logs for a PM2 process
+ */
+export const Pm2FlushParams = zod.object({
+  id: zod.coerce.string(),
+  processName: zod.coerce.string(),
+});
+
+export const Pm2FlushBody = zod.object({
+  owner: zod.string(),
+});
+
+export const Pm2FlushResponse = zod.object({
+  success: zod.boolean(),
+  output: zod.string(),
+});
+
+/**
+ * @summary Get last 200 lines of a PM2 process log
+ */
+export const GetPm2LogsParams = zod.object({
+  id: zod.coerce.string(),
+  processName: zod.coerce.string(),
+});
+
+export const getPm2LogsQueryTypeDefault = `err`;
+
+export const GetPm2LogsQueryParams = zod.object({
+  type: zod.enum(["out", "err"]).default(getPm2LogsQueryTypeDefault),
+  owner: zod.coerce.string(),
+});
+
+export const GetPm2LogsResponse = zod.object({
+  lines: zod.string(),
+  logPath: zod.string(),
+});

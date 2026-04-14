@@ -264,6 +264,141 @@ export async function cleanupNpm(conn: SshConnection) {
   };
 }
 
+function formatUptime(ms: number): string {
+  if (ms < 0) return "restarting";
+  const s = Math.floor(ms / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${s % 60}s`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ${m % 60}m`;
+  const d = Math.floor(h / 24);
+  return `${d}d ${h % 24}h`;
+}
+
+export async function getPm2Processes(conn: SshConnection) {
+  const homeOut = await runCommand(
+    conn,
+    "ls -d /home/*/.pm2 2>/dev/null | sed 's|/home/||;s|/.pm2||'",
+  ).catch(() => "");
+  const users = homeOut.trim().split("\n").filter(Boolean);
+
+  const allProcs: Array<Record<string, unknown> & { _owner: string }> = [];
+
+  for (const user of users) {
+    if (!/^[\w\-]+$/.test(user)) continue;
+    try {
+      const out = await runCommand(
+        conn,
+        `sudo -u ${user} bash -c "export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; pm2 jlist 2>/dev/null || echo '[]'"`,
+      );
+      const trimmed = out.trim();
+      if (trimmed && trimmed !== "[]") {
+        try {
+          const procs = JSON.parse(trimmed);
+          if (Array.isArray(procs)) {
+            procs.forEach((p: Record<string, unknown>) =>
+              allProcs.push({ ...p, _owner: user }),
+            );
+          }
+        } catch {
+        }
+      }
+    } catch {
+    }
+  }
+
+  return allProcs.map((p) => {
+    const env = (p.pm2_env as Record<string, unknown>) ?? {};
+    const monit = (p.monit as Record<string, unknown>) ?? {};
+    const pmUptime = env.pm_uptime as number | undefined;
+    const status = (env.status as string) || "unknown";
+    return {
+      id: (p.pm_id as number) ?? 0,
+      name: (p.name as string) || "unknown",
+      status,
+      uptime:
+        status === "online" && pmUptime
+          ? formatUptime(Date.now() - pmUptime)
+          : null,
+      restarts: (env.restart_time as number) || 0,
+      cpu: (monit.cpu as number) || 0,
+      memory: (monit.memory as number) || 0,
+      pid: (p.pid as number) || null,
+      owner: p._owner,
+      outLog: (env.pm_out_log_path as string) || null,
+      errLog: (env.pm_err_log_path as string) || null,
+    };
+  });
+}
+
+export async function pm2Action(
+  conn: SshConnection,
+  owner: string,
+  processName: string,
+  action: "restart" | "stop" | "start" | "flush" | "delete",
+): Promise<{ success: boolean; output: string }> {
+  if (!/^[\w\-]+$/.test(processName))
+    throw new Error("Invalid process name");
+  if (!/^[\w\-]+$/.test(owner)) throw new Error("Invalid owner");
+
+  try {
+    const out = await runCommand(
+      conn,
+      `sudo -u ${owner} bash -c "export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; pm2 ${action} ${processName} 2>&1"`,
+    );
+    return { success: true, output: out.trim() };
+  } catch (err) {
+    return {
+      success: false,
+      output: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export async function getPm2Logs(
+  conn: SshConnection,
+  owner: string,
+  processName: string,
+  type: "out" | "err",
+): Promise<{ lines: string; logPath: string }> {
+  if (!/^[\w\-]+$/.test(processName))
+    throw new Error("Invalid process name");
+  if (!/^[\w\-]+$/.test(owner)) throw new Error("Invalid owner");
+
+  const logSuffix = type === "out" ? "out" : "error";
+  const defaultPath = `/home/${owner}/.pm2/logs/${processName}-${logSuffix}.log`;
+
+  let logPath = defaultPath;
+  try {
+    const jlistOut = await runCommand(
+      conn,
+      `sudo -u ${owner} bash -c "export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; pm2 jlist 2>/dev/null || echo '[]'"`,
+    );
+    const procs = JSON.parse(jlistOut.trim() || "[]");
+    if (Array.isArray(procs)) {
+      const proc = procs.find(
+        (p: Record<string, unknown>) => p.name === processName,
+      );
+      if (proc) {
+        const env = (proc.pm2_env as Record<string, unknown>) ?? {};
+        const found =
+          type === "out"
+            ? (env.pm_out_log_path as string)
+            : (env.pm_err_log_path as string);
+        if (found) logPath = found;
+      }
+    }
+  } catch {
+  }
+
+  const lines = await runCommand(
+    conn,
+    `tail -n 200 "${logPath}" 2>/dev/null || echo "(log file not found: ${logPath})"`,
+  );
+  return { lines: lines.trim(), logPath };
+}
+
 function formatBytes(bytes: number): string {
   if (bytes === 0) return "0 B";
   const k = 1024;

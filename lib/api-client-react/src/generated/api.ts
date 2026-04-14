@@ -21,8 +21,13 @@ import type {
   ConnectionTestResult,
   CreateServerBody,
   DiskUsage,
+  GetPm2LogsParams,
   HealthStatus,
   LogFile,
+  Pm2ActionBody,
+  Pm2ActionResult,
+  Pm2Logs,
+  Pm2Process,
   ProcessInfo,
   Server,
   SiteDisk,
@@ -1212,3 +1217,564 @@ export const useCleanupNpm = <
 > => {
   return useMutation(getCleanupNpmMutationOptions(options));
 };
+
+/**
+ * @summary List all PM2 processes across all users
+ */
+export const getGetServerPm2Url = (id: string) => {
+  return `/api/servers/${id}/pm2`;
+};
+
+export const getServerPm2 = async (
+  id: string,
+  options?: RequestInit,
+): Promise<Pm2Process[]> => {
+  return customFetch<Pm2Process[]>(getGetServerPm2Url(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetServerPm2QueryKey = (id: string) => {
+  return [`/api/servers/${id}/pm2`] as const;
+};
+
+export const getGetServerPm2QueryOptions = <
+  TData = Awaited<ReturnType<typeof getServerPm2>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getServerPm2>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetServerPm2QueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getServerPm2>>> = ({
+    signal,
+  }) => getServerPm2(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getServerPm2>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetServerPm2QueryResult = NonNullable<
+  Awaited<ReturnType<typeof getServerPm2>>
+>;
+export type GetServerPm2QueryError = ErrorType<unknown>;
+
+/**
+ * @summary List all PM2 processes across all users
+ */
+
+export function useGetServerPm2<
+  TData = Awaited<ReturnType<typeof getServerPm2>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getServerPm2>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetServerPm2QueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Restart a PM2 process
+ */
+export const getPm2RestartUrl = (id: string, processName: string) => {
+  return `/api/servers/${id}/pm2/${processName}/restart`;
+};
+
+export const pm2Restart = async (
+  id: string,
+  processName: string,
+  pm2ActionBody: Pm2ActionBody,
+  options?: RequestInit,
+): Promise<Pm2ActionResult> => {
+  return customFetch<Pm2ActionResult>(getPm2RestartUrl(id, processName), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(pm2ActionBody),
+  });
+};
+
+export const getPm2RestartMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pm2Restart>>,
+    TError,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pm2Restart>>,
+  TError,
+  { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+  TContext
+> => {
+  const mutationKey = ["pm2Restart"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pm2Restart>>,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> }
+  > = (props) => {
+    const { id, processName, data } = props ?? {};
+
+    return pm2Restart(id, processName, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type Pm2RestartMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pm2Restart>>
+>;
+export type Pm2RestartMutationBody = BodyType<Pm2ActionBody>;
+export type Pm2RestartMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Restart a PM2 process
+ */
+export const usePm2Restart = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pm2Restart>>,
+    TError,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof pm2Restart>>,
+  TError,
+  { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+  TContext
+> => {
+  return useMutation(getPm2RestartMutationOptions(options));
+};
+
+/**
+ * @summary Stop a PM2 process
+ */
+export const getPm2StopUrl = (id: string, processName: string) => {
+  return `/api/servers/${id}/pm2/${processName}/stop`;
+};
+
+export const pm2Stop = async (
+  id: string,
+  processName: string,
+  pm2ActionBody: Pm2ActionBody,
+  options?: RequestInit,
+): Promise<Pm2ActionResult> => {
+  return customFetch<Pm2ActionResult>(getPm2StopUrl(id, processName), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(pm2ActionBody),
+  });
+};
+
+export const getPm2StopMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pm2Stop>>,
+    TError,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pm2Stop>>,
+  TError,
+  { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+  TContext
+> => {
+  const mutationKey = ["pm2Stop"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pm2Stop>>,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> }
+  > = (props) => {
+    const { id, processName, data } = props ?? {};
+
+    return pm2Stop(id, processName, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type Pm2StopMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pm2Stop>>
+>;
+export type Pm2StopMutationBody = BodyType<Pm2ActionBody>;
+export type Pm2StopMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Stop a PM2 process
+ */
+export const usePm2Stop = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pm2Stop>>,
+    TError,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof pm2Stop>>,
+  TError,
+  { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+  TContext
+> => {
+  return useMutation(getPm2StopMutationOptions(options));
+};
+
+/**
+ * @summary Start a stopped PM2 process
+ */
+export const getPm2StartUrl = (id: string, processName: string) => {
+  return `/api/servers/${id}/pm2/${processName}/start`;
+};
+
+export const pm2Start = async (
+  id: string,
+  processName: string,
+  pm2ActionBody: Pm2ActionBody,
+  options?: RequestInit,
+): Promise<Pm2ActionResult> => {
+  return customFetch<Pm2ActionResult>(getPm2StartUrl(id, processName), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(pm2ActionBody),
+  });
+};
+
+export const getPm2StartMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pm2Start>>,
+    TError,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pm2Start>>,
+  TError,
+  { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+  TContext
+> => {
+  const mutationKey = ["pm2Start"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pm2Start>>,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> }
+  > = (props) => {
+    const { id, processName, data } = props ?? {};
+
+    return pm2Start(id, processName, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type Pm2StartMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pm2Start>>
+>;
+export type Pm2StartMutationBody = BodyType<Pm2ActionBody>;
+export type Pm2StartMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Start a stopped PM2 process
+ */
+export const usePm2Start = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pm2Start>>,
+    TError,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof pm2Start>>,
+  TError,
+  { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+  TContext
+> => {
+  return useMutation(getPm2StartMutationOptions(options));
+};
+
+/**
+ * @summary Flush (clear) logs for a PM2 process
+ */
+export const getPm2FlushUrl = (id: string, processName: string) => {
+  return `/api/servers/${id}/pm2/${processName}/flush`;
+};
+
+export const pm2Flush = async (
+  id: string,
+  processName: string,
+  pm2ActionBody: Pm2ActionBody,
+  options?: RequestInit,
+): Promise<Pm2ActionResult> => {
+  return customFetch<Pm2ActionResult>(getPm2FlushUrl(id, processName), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(pm2ActionBody),
+  });
+};
+
+export const getPm2FlushMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pm2Flush>>,
+    TError,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof pm2Flush>>,
+  TError,
+  { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+  TContext
+> => {
+  const mutationKey = ["pm2Flush"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof pm2Flush>>,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> }
+  > = (props) => {
+    const { id, processName, data } = props ?? {};
+
+    return pm2Flush(id, processName, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type Pm2FlushMutationResult = NonNullable<
+  Awaited<ReturnType<typeof pm2Flush>>
+>;
+export type Pm2FlushMutationBody = BodyType<Pm2ActionBody>;
+export type Pm2FlushMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Flush (clear) logs for a PM2 process
+ */
+export const usePm2Flush = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof pm2Flush>>,
+    TError,
+    { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof pm2Flush>>,
+  TError,
+  { id: string; processName: string; data: BodyType<Pm2ActionBody> },
+  TContext
+> => {
+  return useMutation(getPm2FlushMutationOptions(options));
+};
+
+/**
+ * @summary Get last 200 lines of a PM2 process log
+ */
+export const getGetPm2LogsUrl = (
+  id: string,
+  processName: string,
+  params: GetPm2LogsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/servers/${id}/pm2/${processName}/logs?${stringifiedParams}`
+    : `/api/servers/${id}/pm2/${processName}/logs`;
+};
+
+export const getPm2Logs = async (
+  id: string,
+  processName: string,
+  params: GetPm2LogsParams,
+  options?: RequestInit,
+): Promise<Pm2Logs> => {
+  return customFetch<Pm2Logs>(getGetPm2LogsUrl(id, processName, params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetPm2LogsQueryKey = (
+  id: string,
+  processName: string,
+  params?: GetPm2LogsParams,
+) => {
+  return [
+    `/api/servers/${id}/pm2/${processName}/logs`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getGetPm2LogsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getPm2Logs>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  processName: string,
+  params: GetPm2LogsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getPm2Logs>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetPm2LogsQueryKey(id, processName, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getPm2Logs>>> = ({
+    signal,
+  }) => getPm2Logs(id, processName, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!(id && processName),
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getPm2Logs>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetPm2LogsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getPm2Logs>>
+>;
+export type GetPm2LogsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get last 200 lines of a PM2 process log
+ */
+
+export function useGetPm2Logs<
+  TData = Awaited<ReturnType<typeof getPm2Logs>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  processName: string,
+  params: GetPm2LogsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getPm2Logs>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetPm2LogsQueryOptions(
+    id,
+    processName,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
