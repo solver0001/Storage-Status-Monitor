@@ -1,0 +1,291 @@
+import { Router } from "express";
+import { randomUUID } from "crypto";
+import { eq } from "drizzle-orm";
+import { db, serversTable } from "@workspace/db";
+import {
+  CreateServerBody,
+  GetServerParams,
+  DeleteServerParams,
+  TestServerConnectionParams,
+  GetServerSystemParams,
+  GetServerDiskParams,
+  GetServerSitesParams,
+  GetServerLogsParams,
+  GetServerProcessesParams,
+  CleanupLogsParams,
+  CleanupAptParams,
+  CleanupNpmParams,
+} from "@workspace/api-zod";
+import {
+  testConnection,
+  getSystemInfo,
+  getDiskUsage,
+  getSitesDisk,
+  getLogFiles,
+  getProcesses,
+  cleanupLogs,
+  cleanupApt,
+  cleanupNpm,
+} from "../lib/ssh.js";
+
+const router = Router();
+
+router.get("/servers", async (req, res) => {
+  const servers = await db
+    .select({
+      id: serversTable.id,
+      name: serversTable.name,
+      host: serversTable.host,
+      port: serversTable.port,
+      username: serversTable.username,
+      authType: serversTable.authType,
+      createdAt: serversTable.createdAt,
+    })
+    .from(serversTable);
+  res.json(servers);
+});
+
+router.post("/servers", async (req, res) => {
+  const body = CreateServerBody.parse(req.body);
+  const id = randomUUID();
+  const [server] = await db
+    .insert(serversTable)
+    .values({
+      id,
+      name: body.name,
+      host: body.host,
+      port: body.port ?? 22,
+      username: body.username,
+      authType: body.authType,
+      password: body.password ?? null,
+      privateKey: body.privateKey ?? null,
+    })
+    .returning();
+  res.status(201).json({
+    id: server!.id,
+    name: server!.name,
+    host: server!.host,
+    port: server!.port,
+    username: server!.username,
+    authType: server!.authType,
+    createdAt: server!.createdAt.toISOString(),
+  });
+});
+
+router.get("/servers/:id", async (req, res) => {
+  const { id } = GetServerParams.parse(req.params);
+  const [server] = await db
+    .select()
+    .from(serversTable)
+    .where(eq(serversTable.id, id));
+  if (!server) {
+    res.status(404).json({ error: "Server not found" });
+    return;
+  }
+  res.json({
+    id: server.id,
+    name: server.name,
+    host: server.host,
+    port: server.port,
+    username: server.username,
+    authType: server.authType,
+    createdAt: server.createdAt.toISOString(),
+  });
+});
+
+router.delete("/servers/:id", async (req, res) => {
+  const { id } = DeleteServerParams.parse(req.params);
+  await db.delete(serversTable).where(eq(serversTable.id, id));
+  res.status(204).send();
+});
+
+router.post("/servers/:id/test", async (req, res) => {
+  const { id } = TestServerConnectionParams.parse(req.params);
+  const [server] = await db
+    .select()
+    .from(serversTable)
+    .where(eq(serversTable.id, id));
+  if (!server) {
+    res.status(404).json({ error: "Server not found" });
+    return;
+  }
+  const result = await testConnection({
+    host: server.host,
+    port: server.port,
+    username: server.username,
+    authType: server.authType as "password" | "key",
+    password: server.password,
+    privateKey: server.privateKey,
+  });
+  res.json(result);
+});
+
+router.get("/servers/:id/system", async (req, res) => {
+  const { id } = GetServerSystemParams.parse(req.params);
+  const [server] = await db
+    .select()
+    .from(serversTable)
+    .where(eq(serversTable.id, id));
+  if (!server) {
+    res.status(404).json({ error: "Server not found" });
+    return;
+  }
+  const info = await getSystemInfo({
+    host: server.host,
+    port: server.port,
+    username: server.username,
+    authType: server.authType as "password" | "key",
+    password: server.password,
+    privateKey: server.privateKey,
+  });
+  res.json(info);
+});
+
+router.get("/servers/:id/disk", async (req, res) => {
+  const { id } = GetServerDiskParams.parse(req.params);
+  const [server] = await db
+    .select()
+    .from(serversTable)
+    .where(eq(serversTable.id, id));
+  if (!server) {
+    res.status(404).json({ error: "Server not found" });
+    return;
+  }
+  const disk = await getDiskUsage({
+    host: server.host,
+    port: server.port,
+    username: server.username,
+    authType: server.authType as "password" | "key",
+    password: server.password,
+    privateKey: server.privateKey,
+  });
+  res.json(disk);
+});
+
+router.get("/servers/:id/sites", async (req, res) => {
+  const { id } = GetServerSitesParams.parse(req.params);
+  const [server] = await db
+    .select()
+    .from(serversTable)
+    .where(eq(serversTable.id, id));
+  if (!server) {
+    res.status(404).json({ error: "Server not found" });
+    return;
+  }
+  const sites = await getSitesDisk({
+    host: server.host,
+    port: server.port,
+    username: server.username,
+    authType: server.authType as "password" | "key",
+    password: server.password,
+    privateKey: server.privateKey,
+  });
+  res.json(sites);
+});
+
+router.get("/servers/:id/logs", async (req, res) => {
+  const { id } = GetServerLogsParams.parse(req.params);
+  const [server] = await db
+    .select()
+    .from(serversTable)
+    .where(eq(serversTable.id, id));
+  if (!server) {
+    res.status(404).json({ error: "Server not found" });
+    return;
+  }
+  const logs = await getLogFiles({
+    host: server.host,
+    port: server.port,
+    username: server.username,
+    authType: server.authType as "password" | "key",
+    password: server.password,
+    privateKey: server.privateKey,
+  });
+  res.json(logs);
+});
+
+router.get("/servers/:id/processes", async (req, res) => {
+  const { id } = GetServerProcessesParams.parse(req.params);
+  const [server] = await db
+    .select()
+    .from(serversTable)
+    .where(eq(serversTable.id, id));
+  if (!server) {
+    res.status(404).json({ error: "Server not found" });
+    return;
+  }
+  const processes = await getProcesses({
+    host: server.host,
+    port: server.port,
+    username: server.username,
+    authType: server.authType as "password" | "key",
+    password: server.password,
+    privateKey: server.privateKey,
+  });
+  res.json(processes);
+});
+
+router.post("/servers/:id/cleanup/logs", async (req, res) => {
+  const { id } = CleanupLogsParams.parse(req.params);
+  const [server] = await db
+    .select()
+    .from(serversTable)
+    .where(eq(serversTable.id, id));
+  if (!server) {
+    res.status(404).json({ error: "Server not found" });
+    return;
+  }
+  const result = await cleanupLogs({
+    host: server.host,
+    port: server.port,
+    username: server.username,
+    authType: server.authType as "password" | "key",
+    password: server.password,
+    privateKey: server.privateKey,
+  });
+  res.json(result);
+});
+
+router.post("/servers/:id/cleanup/apt", async (req, res) => {
+  const { id } = CleanupAptParams.parse(req.params);
+  const [server] = await db
+    .select()
+    .from(serversTable)
+    .where(eq(serversTable.id, id));
+  if (!server) {
+    res.status(404).json({ error: "Server not found" });
+    return;
+  }
+  const result = await cleanupApt({
+    host: server.host,
+    port: server.port,
+    username: server.username,
+    authType: server.authType as "password" | "key",
+    password: server.password,
+    privateKey: server.privateKey,
+  });
+  res.json(result);
+});
+
+router.post("/servers/:id/cleanup/npm", async (req, res) => {
+  const { id } = CleanupNpmParams.parse(req.params);
+  const [server] = await db
+    .select()
+    .from(serversTable)
+    .where(eq(serversTable.id, id));
+  if (!server) {
+    res.status(404).json({ error: "Server not found" });
+    return;
+  }
+  const result = await cleanupNpm({
+    host: server.host,
+    port: server.port,
+    username: server.username,
+    authType: server.authType as "password" | "key",
+    password: server.password,
+    privateKey: server.privateKey,
+  });
+  res.json(result);
+});
+
+export default router;

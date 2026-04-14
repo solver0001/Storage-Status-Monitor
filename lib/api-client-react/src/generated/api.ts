@@ -5,18 +5,32 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
+  MutationFunction,
   QueryFunction,
   QueryKey,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult,
 } from "@tanstack/react-query";
 
-import type { HealthStatus } from "./api.schemas";
+import type {
+  CleanupResult,
+  ConnectionTestResult,
+  CreateServerBody,
+  DiskUsage,
+  HealthStatus,
+  LogFile,
+  ProcessInfo,
+  Server,
+  SiteDisk,
+  SystemInfo,
+} from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
-import type { ErrorType } from "../custom-fetch";
+import type { ErrorType, BodyType } from "../custom-fetch";
 
 type AwaitedInput<T> = PromiseLike<T> | T;
 
@@ -99,3 +113,1102 @@ export function useHealthCheck<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary List saved servers
+ */
+export const getListServersUrl = () => {
+  return `/api/servers`;
+};
+
+export const listServers = async (options?: RequestInit): Promise<Server[]> => {
+  return customFetch<Server[]>(getListServersUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListServersQueryKey = () => {
+  return [`/api/servers`] as const;
+};
+
+export const getListServersQueryOptions = <
+  TData = Awaited<ReturnType<typeof listServers>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listServers>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListServersQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listServers>>> = ({
+    signal,
+  }) => listServers({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listServers>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListServersQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listServers>>
+>;
+export type ListServersQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List saved servers
+ */
+
+export function useListServers<
+  TData = Awaited<ReturnType<typeof listServers>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listServers>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListServersQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Add a new SSH server
+ */
+export const getCreateServerUrl = () => {
+  return `/api/servers`;
+};
+
+export const createServer = async (
+  createServerBody: CreateServerBody,
+  options?: RequestInit,
+): Promise<Server> => {
+  return customFetch<Server>(getCreateServerUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createServerBody),
+  });
+};
+
+export const getCreateServerMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createServer>>,
+    TError,
+    { data: BodyType<CreateServerBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createServer>>,
+  TError,
+  { data: BodyType<CreateServerBody> },
+  TContext
+> => {
+  const mutationKey = ["createServer"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createServer>>,
+    { data: BodyType<CreateServerBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createServer(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateServerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createServer>>
+>;
+export type CreateServerMutationBody = BodyType<CreateServerBody>;
+export type CreateServerMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Add a new SSH server
+ */
+export const useCreateServer = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createServer>>,
+    TError,
+    { data: BodyType<CreateServerBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createServer>>,
+  TError,
+  { data: BodyType<CreateServerBody> },
+  TContext
+> => {
+  return useMutation(getCreateServerMutationOptions(options));
+};
+
+/**
+ * @summary Get a server by ID
+ */
+export const getGetServerUrl = (id: string) => {
+  return `/api/servers/${id}`;
+};
+
+export const getServer = async (
+  id: string,
+  options?: RequestInit,
+): Promise<Server> => {
+  return customFetch<Server>(getGetServerUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetServerQueryKey = (id: string) => {
+  return [`/api/servers/${id}`] as const;
+};
+
+export const getGetServerQueryOptions = <
+  TData = Awaited<ReturnType<typeof getServer>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getServer>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetServerQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getServer>>> = ({
+    signal,
+  }) => getServer(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getServer>>, TError, TData> & {
+    queryKey: QueryKey;
+  };
+};
+
+export type GetServerQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getServer>>
+>;
+export type GetServerQueryError = ErrorType<void>;
+
+/**
+ * @summary Get a server by ID
+ */
+
+export function useGetServer<
+  TData = Awaited<ReturnType<typeof getServer>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getServer>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetServerQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Delete a server
+ */
+export const getDeleteServerUrl = (id: string) => {
+  return `/api/servers/${id}`;
+};
+
+export const deleteServer = async (
+  id: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteServerUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteServerMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteServer>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteServer>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["deleteServer"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteServer>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deleteServer(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteServerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteServer>>
+>;
+
+export type DeleteServerMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Delete a server
+ */
+export const useDeleteServer = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteServer>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteServer>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getDeleteServerMutationOptions(options));
+};
+
+/**
+ * @summary Test SSH connection to server
+ */
+export const getTestServerConnectionUrl = (id: string) => {
+  return `/api/servers/${id}/test`;
+};
+
+export const testServerConnection = async (
+  id: string,
+  options?: RequestInit,
+): Promise<ConnectionTestResult> => {
+  return customFetch<ConnectionTestResult>(getTestServerConnectionUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getTestServerConnectionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof testServerConnection>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof testServerConnection>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["testServerConnection"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof testServerConnection>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return testServerConnection(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TestServerConnectionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof testServerConnection>>
+>;
+
+export type TestServerConnectionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Test SSH connection to server
+ */
+export const useTestServerConnection = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof testServerConnection>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof testServerConnection>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getTestServerConnectionMutationOptions(options));
+};
+
+/**
+ * @summary Get system info (CPU, memory, uptime)
+ */
+export const getGetServerSystemUrl = (id: string) => {
+  return `/api/servers/${id}/system`;
+};
+
+export const getServerSystem = async (
+  id: string,
+  options?: RequestInit,
+): Promise<SystemInfo> => {
+  return customFetch<SystemInfo>(getGetServerSystemUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetServerSystemQueryKey = (id: string) => {
+  return [`/api/servers/${id}/system`] as const;
+};
+
+export const getGetServerSystemQueryOptions = <
+  TData = Awaited<ReturnType<typeof getServerSystem>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getServerSystem>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetServerSystemQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getServerSystem>>> = ({
+    signal,
+  }) => getServerSystem(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getServerSystem>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetServerSystemQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getServerSystem>>
+>;
+export type GetServerSystemQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get system info (CPU, memory, uptime)
+ */
+
+export function useGetServerSystem<
+  TData = Awaited<ReturnType<typeof getServerSystem>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getServerSystem>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetServerSystemQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get disk usage
+ */
+export const getGetServerDiskUrl = (id: string) => {
+  return `/api/servers/${id}/disk`;
+};
+
+export const getServerDisk = async (
+  id: string,
+  options?: RequestInit,
+): Promise<DiskUsage> => {
+  return customFetch<DiskUsage>(getGetServerDiskUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetServerDiskQueryKey = (id: string) => {
+  return [`/api/servers/${id}/disk`] as const;
+};
+
+export const getGetServerDiskQueryOptions = <
+  TData = Awaited<ReturnType<typeof getServerDisk>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getServerDisk>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetServerDiskQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getServerDisk>>> = ({
+    signal,
+  }) => getServerDisk(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getServerDisk>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetServerDiskQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getServerDisk>>
+>;
+export type GetServerDiskQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get disk usage
+ */
+
+export function useGetServerDisk<
+  TData = Awaited<ReturnType<typeof getServerDisk>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getServerDisk>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetServerDiskQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get sites with disk usage
+ */
+export const getGetServerSitesUrl = (id: string) => {
+  return `/api/servers/${id}/sites`;
+};
+
+export const getServerSites = async (
+  id: string,
+  options?: RequestInit,
+): Promise<SiteDisk[]> => {
+  return customFetch<SiteDisk[]>(getGetServerSitesUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetServerSitesQueryKey = (id: string) => {
+  return [`/api/servers/${id}/sites`] as const;
+};
+
+export const getGetServerSitesQueryOptions = <
+  TData = Awaited<ReturnType<typeof getServerSites>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getServerSites>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetServerSitesQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getServerSites>>> = ({
+    signal,
+  }) => getServerSites(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getServerSites>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetServerSitesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getServerSites>>
+>;
+export type GetServerSitesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get sites with disk usage
+ */
+
+export function useGetServerSites<
+  TData = Awaited<ReturnType<typeof getServerSites>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getServerSites>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetServerSitesQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get log file sizes
+ */
+export const getGetServerLogsUrl = (id: string) => {
+  return `/api/servers/${id}/logs`;
+};
+
+export const getServerLogs = async (
+  id: string,
+  options?: RequestInit,
+): Promise<LogFile[]> => {
+  return customFetch<LogFile[]>(getGetServerLogsUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetServerLogsQueryKey = (id: string) => {
+  return [`/api/servers/${id}/logs`] as const;
+};
+
+export const getGetServerLogsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getServerLogs>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getServerLogs>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetServerLogsQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getServerLogs>>> = ({
+    signal,
+  }) => getServerLogs(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getServerLogs>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetServerLogsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getServerLogs>>
+>;
+export type GetServerLogsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get log file sizes
+ */
+
+export function useGetServerLogs<
+  TData = Awaited<ReturnType<typeof getServerLogs>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getServerLogs>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetServerLogsQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get top running processes
+ */
+export const getGetServerProcessesUrl = (id: string) => {
+  return `/api/servers/${id}/processes`;
+};
+
+export const getServerProcesses = async (
+  id: string,
+  options?: RequestInit,
+): Promise<ProcessInfo[]> => {
+  return customFetch<ProcessInfo[]>(getGetServerProcessesUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetServerProcessesQueryKey = (id: string) => {
+  return [`/api/servers/${id}/processes`] as const;
+};
+
+export const getGetServerProcessesQueryOptions = <
+  TData = Awaited<ReturnType<typeof getServerProcesses>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getServerProcesses>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetServerProcessesQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getServerProcesses>>
+  > = ({ signal }) => getServerProcesses(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getServerProcesses>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetServerProcessesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getServerProcesses>>
+>;
+export type GetServerProcessesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get top running processes
+ */
+
+export function useGetServerProcesses<
+  TData = Awaited<ReturnType<typeof getServerProcesses>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getServerProcesses>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetServerProcessesQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Clean old log files
+ */
+export const getCleanupLogsUrl = (id: string) => {
+  return `/api/servers/${id}/cleanup/logs`;
+};
+
+export const cleanupLogs = async (
+  id: string,
+  options?: RequestInit,
+): Promise<CleanupResult> => {
+  return customFetch<CleanupResult>(getCleanupLogsUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getCleanupLogsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cleanupLogs>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof cleanupLogs>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["cleanupLogs"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof cleanupLogs>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return cleanupLogs(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CleanupLogsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof cleanupLogs>>
+>;
+
+export type CleanupLogsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Clean old log files
+ */
+export const useCleanupLogs = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cleanupLogs>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof cleanupLogs>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getCleanupLogsMutationOptions(options));
+};
+
+/**
+ * @summary Clean apt cache
+ */
+export const getCleanupAptUrl = (id: string) => {
+  return `/api/servers/${id}/cleanup/apt`;
+};
+
+export const cleanupApt = async (
+  id: string,
+  options?: RequestInit,
+): Promise<CleanupResult> => {
+  return customFetch<CleanupResult>(getCleanupAptUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getCleanupAptMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cleanupApt>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof cleanupApt>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["cleanupApt"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof cleanupApt>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return cleanupApt(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CleanupAptMutationResult = NonNullable<
+  Awaited<ReturnType<typeof cleanupApt>>
+>;
+
+export type CleanupAptMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Clean apt cache
+ */
+export const useCleanupApt = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cleanupApt>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof cleanupApt>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getCleanupAptMutationOptions(options));
+};
+
+/**
+ * @summary Clean npm/node caches
+ */
+export const getCleanupNpmUrl = (id: string) => {
+  return `/api/servers/${id}/cleanup/npm`;
+};
+
+export const cleanupNpm = async (
+  id: string,
+  options?: RequestInit,
+): Promise<CleanupResult> => {
+  return customFetch<CleanupResult>(getCleanupNpmUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getCleanupNpmMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cleanupNpm>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof cleanupNpm>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["cleanupNpm"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof cleanupNpm>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return cleanupNpm(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CleanupNpmMutationResult = NonNullable<
+  Awaited<ReturnType<typeof cleanupNpm>>
+>;
+
+export type CleanupNpmMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Clean npm/node caches
+ */
+export const useCleanupNpm = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof cleanupNpm>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof cleanupNpm>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getCleanupNpmMutationOptions(options));
+};

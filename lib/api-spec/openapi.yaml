@@ -10,6 +10,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: servers
+    description: SSH server management
 paths:
   /healthz:
     get:
@@ -24,6 +26,250 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /servers:
+    get:
+      operationId: listServers
+      tags: [servers]
+      summary: List saved servers
+      responses:
+        "200":
+          description: List of saved servers
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Server"
+    post:
+      operationId: createServer
+      tags: [servers]
+      summary: Add a new SSH server
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateServerBody"
+      responses:
+        "201":
+          description: Server created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Server"
+
+  /servers/{id}:
+    get:
+      operationId: getServer
+      tags: [servers]
+      summary: Get a server by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Server found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Server"
+        "404":
+          description: Not found
+    delete:
+      operationId: deleteServer
+      tags: [servers]
+      summary: Delete a server
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+
+  /servers/{id}/test:
+    post:
+      operationId: testServerConnection
+      tags: [servers]
+      summary: Test SSH connection to server
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Connection result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionTestResult"
+
+  /servers/{id}/system:
+    get:
+      operationId: getServerSystem
+      tags: [servers]
+      summary: Get system info (CPU, memory, uptime)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: System information
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemInfo"
+
+  /servers/{id}/disk:
+    get:
+      operationId: getServerDisk
+      tags: [servers]
+      summary: Get disk usage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Disk usage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiskUsage"
+
+  /servers/{id}/sites:
+    get:
+      operationId: getServerSites
+      tags: [servers]
+      summary: Get sites with disk usage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Sites disk breakdown
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SiteDisk"
+
+  /servers/{id}/logs:
+    get:
+      operationId: getServerLogs
+      tags: [servers]
+      summary: Get log file sizes
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Log file sizes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LogFile"
+
+  /servers/{id}/processes:
+    get:
+      operationId: getServerProcesses
+      tags: [servers]
+      summary: Get top running processes
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Top processes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProcessInfo"
+
+  /servers/{id}/cleanup/logs:
+    post:
+      operationId: cleanupLogs
+      tags: [servers]
+      summary: Clean old log files
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Cleanup result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CleanupResult"
+
+  /servers/{id}/cleanup/apt:
+    post:
+      operationId: cleanupApt
+      tags: [servers]
+      summary: Clean apt cache
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Cleanup result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CleanupResult"
+
+  /servers/{id}/cleanup/npm:
+    post:
+      operationId: cleanupNpm
+      tags: [servers]
+      summary: Clean npm/node caches
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Cleanup result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CleanupResult"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +280,194 @@ components:
       required:
         - status
 
+    Server:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        host:
+          type: string
+        port:
+          type: integer
+        username:
+          type: string
+        authType:
+          type: string
+          enum: [password, key]
+        createdAt:
+          type: string
+      required:
+        - id
+        - name
+        - host
+        - port
+        - username
+        - authType
+        - createdAt
+
+    CreateServerBody:
+      type: object
+      properties:
+        name:
+          type: string
+        host:
+          type: string
+        port:
+          type: integer
+        username:
+          type: string
+        authType:
+          type: string
+          enum: [password, key]
+        password:
+          type: string
+        privateKey:
+          type: string
+      required:
+        - name
+        - host
+        - port
+        - username
+        - authType
+
+    ConnectionTestResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        latencyMs:
+          type: integer
+      required:
+        - success
+        - message
+
+    SystemInfo:
+      type: object
+      properties:
+        hostname:
+          type: string
+        os:
+          type: string
+        uptime:
+          type: string
+        cpuUsage:
+          type: number
+        cpuCores:
+          type: integer
+        memoryTotal:
+          type: integer
+        memoryUsed:
+          type: integer
+        memoryFree:
+          type: integer
+        loadAverage:
+          type: string
+      required:
+        - hostname
+        - os
+        - uptime
+        - cpuUsage
+        - cpuCores
+        - memoryTotal
+        - memoryUsed
+        - memoryFree
+        - loadAverage
+
+    DiskUsage:
+      type: object
+      properties:
+        totalGb:
+          type: number
+        usedGb:
+          type: number
+        freeGb:
+          type: number
+        usedPercent:
+          type: number
+        filesystem:
+          type: string
+        mountpoint:
+          type: string
+      required:
+        - totalGb
+        - usedGb
+        - freeGb
+        - usedPercent
+        - filesystem
+        - mountpoint
+
+    SiteDisk:
+      type: object
+      properties:
+        domain:
+          type: string
+        sizeBytes:
+          type: integer
+        sizeHuman:
+          type: string
+        path:
+          type: string
+      required:
+        - domain
+        - sizeBytes
+        - sizeHuman
+        - path
+
+    LogFile:
+      type: object
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+        sizeBytes:
+          type: integer
+        sizeHuman:
+          type: string
+        lastModified:
+          type: string
+      required:
+        - name
+        - path
+        - sizeBytes
+        - sizeHuman
+        - lastModified
+
+    ProcessInfo:
+      type: object
+      properties:
+        pid:
+          type: integer
+        user:
+          type: string
+        cpu:
+          type: number
+        memory:
+          type: number
+        command:
+          type: string
+      required:
+        - pid
+        - user
+        - cpu
+        - memory
+        - command
+
+    CleanupResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        freedBytes:
+          type: integer
+        freedHuman:
+          type: string
+      required:
+        - success
+        - message

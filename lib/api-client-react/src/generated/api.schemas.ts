@@ -8,3 +8,96 @@
 export interface HealthStatus {
   status: string;
 }
+
+export type ServerAuthType =
+  (typeof ServerAuthType)[keyof typeof ServerAuthType];
+
+export const ServerAuthType = {
+  password: "password",
+  key: "key",
+} as const;
+
+export interface Server {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  authType: ServerAuthType;
+  createdAt: string;
+}
+
+export type CreateServerBodyAuthType =
+  (typeof CreateServerBodyAuthType)[keyof typeof CreateServerBodyAuthType];
+
+export const CreateServerBodyAuthType = {
+  password: "password",
+  key: "key",
+} as const;
+
+export interface CreateServerBody {
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  authType: CreateServerBodyAuthType;
+  password?: string;
+  privateKey?: string;
+}
+
+export interface ConnectionTestResult {
+  success: boolean;
+  message: string;
+  latencyMs?: number;
+}
+
+export interface SystemInfo {
+  hostname: string;
+  os: string;
+  uptime: string;
+  cpuUsage: number;
+  cpuCores: number;
+  memoryTotal: number;
+  memoryUsed: number;
+  memoryFree: number;
+  loadAverage: string;
+}
+
+export interface DiskUsage {
+  totalGb: number;
+  usedGb: number;
+  freeGb: number;
+  usedPercent: number;
+  filesystem: string;
+  mountpoint: string;
+}
+
+export interface SiteDisk {
+  domain: string;
+  sizeBytes: number;
+  sizeHuman: string;
+  path: string;
+}
+
+export interface LogFile {
+  name: string;
+  path: string;
+  sizeBytes: number;
+  sizeHuman: string;
+  lastModified: string;
+}
+
+export interface ProcessInfo {
+  pid: number;
+  user: string;
+  cpu: number;
+  memory: number;
+  command: string;
+}
+
+export interface CleanupResult {
+  success: boolean;
+  message: string;
+  freedBytes?: number;
+  freedHuman?: string;
+}

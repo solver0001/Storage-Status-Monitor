@@ -6,4 +6,15 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from "./cleanupResult";
+export * from "./connectionTestResult";
+export * from "./createServerBody";
+export * from "./createServerBodyAuthType";
+export * from "./diskUsage";
 export * from "./healthStatus";
+export * from "./logFile";
+export * from "./processInfo";
+export * from "./server";
+export * from "./serverAuthType";
+export * from "./siteDisk";
+export * from "./systemInfo";

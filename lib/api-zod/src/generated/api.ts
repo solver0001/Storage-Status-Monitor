@@ -14,3 +14,193 @@ import * as zod from "zod";
 export const HealthCheckResponse = zod.object({
   status: zod.string(),
 });
+
+/**
+ * @summary List saved servers
+ */
+export const ListServersResponseItem = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  host: zod.string(),
+  port: zod.number(),
+  username: zod.string(),
+  authType: zod.enum(["password", "key"]),
+  createdAt: zod.string(),
+});
+export const ListServersResponse = zod.array(ListServersResponseItem);
+
+/**
+ * @summary Add a new SSH server
+ */
+export const CreateServerBody = zod.object({
+  name: zod.string(),
+  host: zod.string(),
+  port: zod.number(),
+  username: zod.string(),
+  authType: zod.enum(["password", "key"]),
+  password: zod.string().optional(),
+  privateKey: zod.string().optional(),
+});
+
+/**
+ * @summary Get a server by ID
+ */
+export const GetServerParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetServerResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  host: zod.string(),
+  port: zod.number(),
+  username: zod.string(),
+  authType: zod.enum(["password", "key"]),
+  createdAt: zod.string(),
+});
+
+/**
+ * @summary Delete a server
+ */
+export const DeleteServerParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+/**
+ * @summary Test SSH connection to server
+ */
+export const TestServerConnectionParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const TestServerConnectionResponse = zod.object({
+  success: zod.boolean(),
+  message: zod.string(),
+  latencyMs: zod.number().optional(),
+});
+
+/**
+ * @summary Get system info (CPU, memory, uptime)
+ */
+export const GetServerSystemParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetServerSystemResponse = zod.object({
+  hostname: zod.string(),
+  os: zod.string(),
+  uptime: zod.string(),
+  cpuUsage: zod.number(),
+  cpuCores: zod.number(),
+  memoryTotal: zod.number(),
+  memoryUsed: zod.number(),
+  memoryFree: zod.number(),
+  loadAverage: zod.string(),
+});
+
+/**
+ * @summary Get disk usage
+ */
+export const GetServerDiskParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetServerDiskResponse = zod.object({
+  totalGb: zod.number(),
+  usedGb: zod.number(),
+  freeGb: zod.number(),
+  usedPercent: zod.number(),
+  filesystem: zod.string(),
+  mountpoint: zod.string(),
+});
+
+/**
+ * @summary Get sites with disk usage
+ */
+export const GetServerSitesParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetServerSitesResponseItem = zod.object({
+  domain: zod.string(),
+  sizeBytes: zod.number(),
+  sizeHuman: zod.string(),
+  path: zod.string(),
+});
+export const GetServerSitesResponse = zod.array(GetServerSitesResponseItem);
+
+/**
+ * @summary Get log file sizes
+ */
+export const GetServerLogsParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetServerLogsResponseItem = zod.object({
+  name: zod.string(),
+  path: zod.string(),
+  sizeBytes: zod.number(),
+  sizeHuman: zod.string(),
+  lastModified: zod.string(),
+});
+export const GetServerLogsResponse = zod.array(GetServerLogsResponseItem);
+
+/**
+ * @summary Get top running processes
+ */
+export const GetServerProcessesParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetServerProcessesResponseItem = zod.object({
+  pid: zod.number(),
+  user: zod.string(),
+  cpu: zod.number(),
+  memory: zod.number(),
+  command: zod.string(),
+});
+export const GetServerProcessesResponse = zod.array(
+  GetServerProcessesResponseItem,
+);
+
+/**
+ * @summary Clean old log files
+ */
+export const CleanupLogsParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const CleanupLogsResponse = zod.object({
+  success: zod.boolean(),
+  message: zod.string(),
+  freedBytes: zod.number().optional(),
+  freedHuman: zod.string().optional(),
+});
+
+/**
+ * @summary Clean apt cache
+ */
+export const CleanupAptParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const CleanupAptResponse = zod.object({
+  success: zod.boolean(),
+  message: zod.string(),
+  freedBytes: zod.number().optional(),
+  freedHuman: zod.string().optional(),
+});
+
+/**
+ * @summary Clean npm/node caches
+ */
+export const CleanupNpmParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const CleanupNpmResponse = zod.object({
+  success: zod.boolean(),
+  message: zod.string(),
+  freedBytes: zod.number().optional(),
+  freedHuman: zod.string().optional(),
+});
