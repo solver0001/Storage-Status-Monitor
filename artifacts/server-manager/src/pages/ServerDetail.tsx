@@ -623,7 +623,8 @@ export default function ServerDetail() {
             {pm2List && pm2List.length > 0 && (
               <div className="space-y-2">
                 {pm2List.map((proc) => {
-                  const isExpanded = expandedPm2 === proc.name;
+                  const pm2Key = `${proc.owner}:${proc.name}`;
+                  const isExpanded = expandedPm2 === pm2Key;
                   const isOnline = proc.status === "online";
                   const isWorking =
                     pm2Restart.isPending ||
@@ -702,7 +703,7 @@ export default function ServerDetail() {
                           </button>
                           <button
                             onClick={() =>
-                              setExpandedPm2(isExpanded ? null : proc.name)
+                              setExpandedPm2(isExpanded ? null : pm2Key)
                             }
                             title="View logs"
                             className="p-1.5 rounded border border-border hover:border-primary/40 transition-colors"
