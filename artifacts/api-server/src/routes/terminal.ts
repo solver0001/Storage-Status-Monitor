@@ -85,8 +85,8 @@ terminalWss.on("connection", async (ws: WebSocket, req: IncomingMessage) => {
                 const cols = typeof parsed.cols === "number" ? parsed.cols : 80;
                 const rows = typeof parsed.rows === "number" ? parsed.rows : 24;
                 stream.setWindow(rows, cols, 0, 0);
+                return;
               }
-              return;
             } catch {
             }
           }
