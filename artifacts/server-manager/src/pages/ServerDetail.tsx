@@ -191,7 +191,7 @@ export default function ServerDetail() {
   const [tab, setTab] = useState<Tab>("overview");
   const { toast } = useToast();
   const [expandedPm2, setExpandedPm2] = useState<string | null>(null);
-  const [filePath, setFilePath] = useState("/home");
+  const [filePath, setFilePath] = useState("/");
   const [viewingFile, setViewingFile] = useState<string | null>(null);
   const [selectedNginxDomain, setSelectedNginxDomain] = useState<string | null>(null);
 
@@ -870,28 +870,27 @@ export default function ServerDetail() {
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1 text-xs font-mono text-muted-foreground flex-wrap">
-                {filePath.split("/").filter(Boolean).length === 0 ? (
-                  <span className="text-foreground">/</span>
-                ) : (
-                  <>
-                    <button onClick={() => { setFilePath("/"); setViewingFile(null); }} className="hover:text-foreground transition-colors">/</button>
-                    {filePath.split("/").filter(Boolean).map((seg, i, arr) => {
-                      const path = "/" + arr.slice(0, i + 1).join("/");
-                      return (
-                        <span key={i} className="flex items-center gap-1">
-                          <ChevronRight className="w-3 h-3" />
-                          <button onClick={() => { setFilePath(path); setViewingFile(null); }} className={i === arr.length - 1 ? "text-foreground" : "hover:text-foreground transition-colors"}>
-                            {seg}
-                          </button>
-                        </span>
-                      );
-                    })}
-                  </>
-                )}
+                <button onClick={() => setFilePath("/")} className={filePath === "/" ? "text-foreground" : "hover:text-foreground transition-colors"}>
+                  /
+                </button>
+                {filePath !== "/" && filePath.split("/").filter(Boolean).map((seg, i, arr) => {
+                  const path = "/" + arr.slice(0, i + 1).join("/");
+                  return (
+                    <span key={i} className="flex items-center gap-1">
+                      <ChevronRight className="w-3 h-3" />
+                      <button
+                        onClick={() => setFilePath(path)}
+                        className={i === arr.length - 1 ? "text-foreground" : "hover:text-foreground transition-colors"}
+                      >
+                        {seg}
+                      </button>
+                    </span>
+                  );
+                })}
               </div>
               {filePath !== "/" && (
                 <button
-                  onClick={() => { setFilePath(filePath.split("/").slice(0, -1).join("/") || "/"); setViewingFile(null); }}
+                  onClick={() => setFilePath(filePath.split("/").slice(0, -1).join("/") || "/")}
                   className="text-xs text-muted-foreground hover:text-foreground transition-colors border border-border px-2 py-1 rounded"
                 >
                   ..
@@ -927,41 +926,46 @@ export default function ServerDetail() {
                       </tr>
                     </thead>
                     <tbody>
-                      {fileList.entries.map((entry) => (
-                        <tr
-                          key={entry.name}
-                          className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors cursor-pointer"
-                          onClick={() => {
-                            if (entry.type === "dir") {
-                              setFilePath(entry.path);
-                              setViewingFile(null);
-                            } else {
-                              setViewingFile(entry.path);
-                            }
-                          }}
-                        >
-                          <td className="px-4 py-2">
-                            <span className="flex items-center gap-2 font-mono">
-                              {entry.type === "dir" ? (
-                                <Folder className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                              ) : entry.type === "link" ? (
-                                <Link2 className="w-3.5 h-3.5 text-yellow-400 shrink-0" />
-                              ) : (
-                                <File className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                              )}
-                              <span className={entry.type === "dir" ? "text-foreground" : "text-muted-foreground"}>
-                                {entry.name}
+                      {[...fileList.entries]
+                        .sort((a, b) => {
+                          if (a.type === "dir" && b.type !== "dir") return -1;
+                          if (a.type !== "dir" && b.type === "dir") return 1;
+                          return a.name.localeCompare(b.name);
+                        })
+                        .map((entry) => (
+                          <tr
+                            key={entry.name}
+                            className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors cursor-pointer"
+                            onClick={() => {
+                              if (entry.type === "dir") {
+                                setFilePath(entry.path);
+                              } else {
+                                setViewingFile(entry.path);
+                              }
+                            }}
+                          >
+                            <td className="px-4 py-2">
+                              <span className="flex items-center gap-2 font-mono">
+                                {entry.type === "dir" ? (
+                                  <Folder className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                                ) : entry.type === "link" ? (
+                                  <Link2 className="w-3.5 h-3.5 text-yellow-400 shrink-0" />
+                                ) : (
+                                  <File className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                                )}
+                                <span className={entry.type === "dir" ? "text-foreground" : "text-muted-foreground"}>
+                                  {entry.name}
+                                </span>
                               </span>
-                            </span>
-                          </td>
-                          <td className="px-4 py-2 font-mono text-right text-muted-foreground hidden sm:table-cell">
-                            {entry.type === "file" ? entry.sizeHuman : "—"}
-                          </td>
-                          <td className="px-4 py-2 font-mono text-right text-muted-foreground hidden md:table-cell">
-                            {entry.modified ? new Date(entry.modified).toLocaleDateString() : "—"}
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                            <td className="px-4 py-2 font-mono text-right text-muted-foreground hidden sm:table-cell">
+                              {entry.type === "file" ? entry.sizeHuman : "—"}
+                            </td>
+                            <td className="px-4 py-2 font-mono text-right text-muted-foreground hidden md:table-cell">
+                              {entry.modified ? new Date(entry.modified).toLocaleDateString() : "—"}
+                            </td>
+                          </tr>
+                        ))}
                     </tbody>
                   </table>
                 )}
@@ -969,34 +973,35 @@ export default function ServerDetail() {
             )}
 
             {viewingFile && (
-              <div className="rounded border border-border bg-card overflow-hidden">
-                <div className="flex items-center justify-between px-4 py-2 border-b border-border">
-                  <span className="text-xs font-mono text-muted-foreground truncate">{viewingFile}</span>
-                  <button
-                    onClick={() => setViewingFile(null)}
-                    className="p-1 rounded hover:bg-muted transition-colors shrink-0 ml-2"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={() => setViewingFile(null)}>
+                <div className="relative w-full max-w-4xl max-h-[85vh] rounded border border-border bg-card flex flex-col overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center justify-between px-4 py-2 border-b border-border shrink-0">
+                    <span className="text-xs font-mono text-muted-foreground truncate pr-4">{viewingFile}</span>
+                    <button onClick={() => setViewingFile(null)} className="p-1 rounded hover:bg-muted transition-colors shrink-0">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  {fileError && (
+                    <div className="p-4 text-destructive text-xs font-mono">{String(fileError)}</div>
+                  )}
+                  {loadingFile && (
+                    <div className="p-8 text-center text-muted-foreground text-xs flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" /> Loading...
+                    </div>
+                  )}
+                  {fileContent && (
+                    <>
+                      {fileContent.truncated && (
+                        <div className="px-4 py-2 text-xs text-yellow-400 bg-yellow-500/10 border-b border-yellow-500/20 shrink-0">
+                          File truncated — showing first 512KB
+                        </div>
+                      )}
+                      <pre className="p-4 text-xs font-mono text-muted-foreground overflow-auto whitespace-pre-wrap break-all flex-1">
+                        {fileContent.content || "(empty file)"}
+                      </pre>
+                    </>
+                  )}
                 </div>
-                {fileError && (
-                  <div className="p-4 text-destructive text-xs font-mono">{String(fileError)}</div>
-                )}
-                {loadingFile && (
-                  <div className="p-4 text-center text-muted-foreground text-xs">Loading file...</div>
-                )}
-                {fileContent && (
-                  <>
-                    {fileContent.truncated && (
-                      <div className="px-4 py-2 text-xs text-yellow-400 bg-yellow-500/10 border-b border-yellow-500/20">
-                        File truncated — showing first 512KB
-                      </div>
-                    )}
-                    <pre className="p-4 text-xs font-mono text-muted-foreground overflow-auto max-h-[60vh] whitespace-pre-wrap break-all">
-                      {fileContent.content || "(empty file)"}
-                    </pre>
-                  </>
-                )}
               </div>
             )}
           </div>
@@ -1098,26 +1103,27 @@ export default function ServerDetail() {
             )}
 
             {selectedNginxDomain && (
-              <div className="rounded border border-border bg-card overflow-hidden">
-                <div className="flex items-center justify-between px-4 py-2 border-b border-border">
-                  <span className="text-xs font-mono text-muted-foreground">
-                    {nginxConfig?.configPath ?? `Loading config for ${selectedNginxDomain}...`}
-                  </span>
-                  <button
-                    onClick={() => setSelectedNginxDomain(null)}
-                    className="p-1 rounded hover:bg-muted transition-colors"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={() => setSelectedNginxDomain(null)}>
+                <div className="relative w-full max-w-3xl max-h-[85vh] rounded border border-border bg-card flex flex-col overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center justify-between px-4 py-2 border-b border-border shrink-0">
+                    <span className="text-xs font-mono text-muted-foreground truncate pr-4">
+                      {nginxConfig?.configPath ?? `nginx config — ${selectedNginxDomain}`}
+                    </span>
+                    <button onClick={() => setSelectedNginxDomain(null)} className="p-1 rounded hover:bg-muted transition-colors shrink-0">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  {loadingNginxConfig && (
+                    <div className="p-8 text-center text-muted-foreground text-xs flex items-center justify-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin" /> Loading config...
+                    </div>
+                  )}
+                  {nginxConfig && (
+                    <pre className="p-4 text-xs font-mono text-muted-foreground overflow-auto flex-1 whitespace-pre-wrap">
+                      {nginxConfig.content || "(empty config)"}
+                    </pre>
+                  )}
                 </div>
-                {loadingNginxConfig && (
-                  <div className="p-4 text-center text-muted-foreground text-xs">Loading config...</div>
-                )}
-                {nginxConfig && (
-                  <pre className="p-4 text-xs font-mono text-muted-foreground overflow-auto max-h-[60vh] whitespace-pre-wrap">
-                    {nginxConfig.content || "(empty config)"}
-                  </pre>
-                )}
               </div>
             )}
           </div>

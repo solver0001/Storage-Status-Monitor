@@ -58,6 +58,7 @@ import {
   reloadNginx,
   getCronJobs,
   getUfwRules,
+  SFTP_ROOT_DIRS,
 } from "../lib/ssh.js";
 
 const router = Router();
@@ -422,6 +423,20 @@ router.get("/servers/:id/files", async (req, res) => {
   const conn = await getServerConn(id);
   if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
   try {
+    if (!path || path === "/") {
+      const virtualRoot = {
+        path: "/",
+        entries: SFTP_ROOT_DIRS.map((dir) => ({
+          name: dir.slice(1),
+          path: dir,
+          type: "dir" as const,
+          sizeHuman: "",
+          modified: null,
+        })),
+      };
+      res.json(virtualRoot);
+      return;
+    }
     const listing = await listDirectory(conn, path);
     res.json(listing);
   } catch (err) {

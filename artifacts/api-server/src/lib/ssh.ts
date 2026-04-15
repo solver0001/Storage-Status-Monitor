@@ -497,22 +497,24 @@ const ALLOWED_PATH_PREFIXES = [
   "/etc",
   "/var/log",
   "/var/www",
-  "/opt",
-  "/srv",
-  "/tmp",
-  "/usr/local",
-  "/root",
 ];
 
+export const SFTP_ROOT_DIRS = ALLOWED_PATH_PREFIXES;
+
+export function normalizeSftpPath(p: string): string {
+  if (!p || p === "/") return "";
+  return p.replace(/\/+/g, "/").replace(/\/$/, "");
+}
+
 export function validateSftpPath(p: string): void {
-  if (!p.startsWith("/")) throw new Error("Path must be absolute");
-  const normalized = p.replace(/\/+/g, "/").replace(/\/$/, "");
+  if (!p || !p.startsWith("/")) throw new Error("Path must be absolute");
+  const normalized = normalizeSftpPath(p);
   const parts = normalized.split("/");
-  if (parts.includes("..")) throw new Error("Path traversal not allowed");
+  if (parts.some((seg) => seg === "..")) throw new Error("Path traversal not allowed");
   const allowed = ALLOWED_PATH_PREFIXES.some(
     (prefix) => normalized === prefix || normalized.startsWith(prefix + "/"),
   );
-  if (!allowed) throw new Error(`Path not in allowed directories: ${p}`);
+  if (!allowed) throw new Error(`Path not in allowed directories. Allowed: ${ALLOWED_PATH_PREFIXES.join(", ")}`);
 }
 
 function withSftp<T>(
@@ -668,11 +670,24 @@ export async function getNginxSites(
   const domains = [...domainMap.keys()];
   let cloudPanelSet = new Set<string>();
   if (domains.length > 0) {
-    const checks = domains
-      .map((d) => `test -d /home/${d}/htdocs && echo "${d}"`)
-      .join("; ");
-    const checkOut = await runCommand(conn, `(${checks}) 2>/dev/null`).catch(() => "");
-    cloudPanelSet = new Set(checkOut.trim().split("\n").filter(Boolean));
+    const clpctlOut = await runCommand(
+      conn,
+      "command -v clpctl >/dev/null 2>&1 && clpctl site:list --format=text 2>/dev/null || echo ''",
+    ).catch(() => "");
+    if (clpctlOut.trim()) {
+      for (const domain of domains) {
+        if (clpctlOut.includes(domain)) cloudPanelSet.add(domain);
+      }
+    } else {
+      const checks = domains
+        .filter((d) => DOMAIN_RE.test(d))
+        .map((d) => `test -d /home/${d}/htdocs && echo "${d}"`)
+        .join("; ");
+      if (checks) {
+        const checkOut = await runCommand(conn, `(${checks}) 2>/dev/null`).catch(() => "");
+        cloudPanelSet = new Set(checkOut.trim().split("\n").filter(Boolean));
+      }
+    }
   }
 
   return domains
