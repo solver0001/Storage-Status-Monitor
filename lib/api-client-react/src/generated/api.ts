@@ -2543,6 +2543,9 @@ export const deploySite = async (
   formData.append(`domain`, deploySiteBody.domain);
   formData.append(`port`, deploySiteBody.port.toString());
   formData.append(`entryPoint`, deploySiteBody.entryPoint);
+  if (deploySiteBody.buildCommand !== undefined) {
+    formData.append(`buildCommand`, deploySiteBody.buildCommand);
+  }
   formData.append(`zipFile`, deploySiteBody.zipFile);
   if (deploySiteBody.createDb !== undefined) {
     formData.append(`createDb`, deploySiteBody.createDb);

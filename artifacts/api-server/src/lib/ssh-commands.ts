@@ -9,7 +9,7 @@
 const DOMAIN_RE = /^[a-zA-Z0-9][a-zA-Z0-9\-.]*[a-zA-Z0-9]$|^[a-zA-Z0-9]$/;
 const USERNAME_RE = /^[\w\-]{1,64}$/;
 const DB_IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/;
-const ENTRY_RE = /^[\w\-]+\.(?:js|ts|mjs|cjs)$/;
+const ENTRY_RE = /^[\w\-]+(?:\/[\w\-]+)*\.(?:js|ts|mjs|cjs)$/;
 const PORT_RE = /^\d{1,5}$/;
 
 function assertDomain(domain: string): string {
@@ -213,7 +213,14 @@ export const ALLOWED = {
   npmInstallInDir: (dir: string, user: string) => {
     assertUsername(user);
     if (dir.includes("'")) throw new Error("Invalid directory path");
-    return `sudo -u ${user} bash -c "cd '${dir}' && export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; npm install --production 2>&1"`;
+    return `sudo -u ${user} bash -c "cd '${dir}' && export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; npm install 2>&1"`;
+  },
+
+  npmRunBuildInDir: (dir: string, user: string, buildCmd: string) => {
+    assertUsername(user);
+    if (dir.includes("'")) throw new Error("Invalid directory path");
+    if (!/^npm run [\w\-]+$/.test(buildCmd)) throw new Error(`Invalid build command: ${buildCmd}`);
+    return `sudo -u ${user} bash -c "cd '${dir}' && export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; ${buildCmd} 2>&1"`;
   },
 
   pm2StartSite: (user: string, dir: string, entryPoint: string, appName: string, port: number) => {

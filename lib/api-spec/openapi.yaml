@@ -658,6 +658,9 @@ paths:
                 entryPoint:
                   type: string
                   description: Entry point file (e.g. server.js, index.js)
+                buildCommand:
+                  type: string
+                  description: Optional build command to run after npm install (e.g. npm run build)
                 zipFile:
                   type: string
                   format: binary

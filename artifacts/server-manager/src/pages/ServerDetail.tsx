@@ -204,6 +204,7 @@ export default function ServerDetail() {
     domain: "",
     port: "3000",
     entryPoint: "index.js",
+    buildCommand: "",
     createDb: false,
     dbName: "",
     dbUser: "",
@@ -1215,6 +1216,17 @@ export default function ServerDetail() {
                   </div>
                 </div>
                 <div>
+                  <label className="block text-xs text-muted-foreground mb-1">Build Command (optional)</label>
+                  <input
+                    type="text"
+                    placeholder="npm run build"
+                    value={deployForm.buildCommand}
+                    onChange={(e) => setDeployForm((f) => ({ ...f, buildCommand: e.target.value }))}
+                    className="w-full bg-background border border-border rounded px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50"
+                  />
+                  <div className="text-xs text-muted-foreground mt-1">For TypeScript apps, use "npm run build"</div>
+                </div>
+                <div>
                   <label className="block text-xs text-muted-foreground mb-1">Application ZIP</label>
                   <label className="flex items-center gap-2 border border-dashed border-border rounded px-4 py-3 cursor-pointer hover:border-primary/40 transition-colors">
                     <Upload className="w-4 h-4 text-muted-foreground" />
@@ -1296,6 +1308,7 @@ export default function ServerDetail() {
                         domain: deployForm.domain.trim(),
                         port: parseInt(deployForm.port, 10),
                         entryPoint: deployForm.entryPoint.trim(),
+                        buildCommand: deployForm.buildCommand.trim() || undefined,
                         zipFile: deployFile as unknown as Blob,
                         createDb: deployForm.createDb ? "true" : undefined,
                         dbName: deployForm.createDb ? deployForm.dbName : undefined,

@@ -525,8 +525,8 @@ router.post("/servers/:id/deploy", upload.single("zipFile"), async (req, res) =>
       res.status(400).json({ error: "Valid domain and port (1-65535) are required" });
       return;
     }
-    if (!entryPoint || !/^[\w\-]+\.(?:js|ts|mjs|cjs)$/.test(entryPoint)) {
-      res.status(400).json({ error: "Entry point must be a valid JS/TS filename (e.g. index.js)" });
+    if (!entryPoint || !/^[\w\-]+(?:\/[\w\-]+)*\.(?:js|ts|mjs|cjs)$/.test(entryPoint)) {
+      res.status(400).json({ error: "Entry point must be a valid JS/TS filename (e.g. index.js, dist/index.cjs)" });
       return;
     }
     if (!/^[a-zA-Z0-9][a-zA-Z0-9\-.]*[a-zA-Z0-9]$/.test(domain) && !/^[a-zA-Z0-9]$/.test(domain)) {
@@ -540,10 +540,17 @@ router.post("/servers/:id/deploy", upload.single("zipFile"), async (req, res) =>
       if (!req.body.dbPassword) { res.status(400).json({ error: "Database password is required" }); return; }
     }
 
+    const buildCommand = req.body.buildCommand ? String(req.body.buildCommand).trim() : undefined;
+    if (buildCommand && !/^npm run [\w\-]+$/.test(buildCommand)) {
+      res.status(400).json({ error: "Build command must be 'npm run <script>' format" });
+      return;
+    }
+
     const result = await deploySite(conn, {
       domain,
       port,
       entryPoint,
+      buildCommand,
       zipBuffer: file.buffer,
       createDb,
       dbName: req.body.dbName || undefined,

@@ -836,6 +836,7 @@ export interface DeployOpts {
   domain: string;
   port: number;
   entryPoint: string;
+  buildCommand?: string;
   zipBuffer: Buffer;
   createDb: boolean;
   dbName?: string;
@@ -933,6 +934,19 @@ export async function deploySite(
     steps.push({ step: "npm install", status: "ok", message: lastLines.slice(0, 200) || "Dependencies installed" });
   } catch (e) {
     steps.push({ step: "npm install", status: "error", message: e instanceof Error ? e.message : String(e) });
+  }
+
+  // Step 7b: Build (optional)
+  if (opts.buildCommand) {
+    try {
+      const buildOut = await runCommand(conn, ALLOWED.npmRunBuildInDir(siteDir, siteUser, opts.buildCommand));
+      const lastLines = buildOut.trim().split("\n").slice(-3).join("; ");
+      steps.push({ step: "Build", status: "ok", message: lastLines.slice(0, 200) || "Build complete" });
+    } catch (e) {
+      steps.push({ step: "Build", status: "error", message: e instanceof Error ? e.message : String(e) });
+    }
+  } else {
+    steps.push({ step: "Build", status: "skipped", message: "No build command specified" });
   }
 
   // Step 8: Create database (optional)

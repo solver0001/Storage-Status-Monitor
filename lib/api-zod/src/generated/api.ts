@@ -459,6 +459,12 @@ export const DeploySiteBody = zod.object({
   entryPoint: zod
     .string()
     .describe("Entry point file (e.g. server.js, index.js)"),
+  buildCommand: zod
+    .string()
+    .optional()
+    .describe(
+      "Optional build command to run after npm install (e.g. npm run build)",
+    ),
   zipFile: zod
     .instanceof(File)
     .describe("Zip archive of the Node.js application"),

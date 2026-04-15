@@ -243,6 +243,8 @@ export type DeploySiteBody = {
   port: number;
   /** Entry point file (e.g. server.js, index.js) */
   entryPoint: string;
+  /** Optional build command to run after npm install (e.g. npm run build) */
+  buildCommand?: string;
   /** Zip archive of the Node.js application */
   zipFile: Blob;
   /** Set to true to create a PostgreSQL database */
