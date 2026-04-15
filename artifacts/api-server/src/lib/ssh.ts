@@ -120,10 +120,7 @@ export async function testConnection(
 }
 
 export async function getDiskUsage(conn: SshConnection) {
-  const out = await runCommand(
-    conn,
-    "df -BG / | tail -1 | awk '{print $1,$2,$3,$4,$5,$6}'",
-  );
+  const out = await runCommand(conn, ALLOWED.diskRootUsage());
   const parts = out.trim().split(/\s+/);
   const parseGb = (s: string) => parseFloat(s.replace("G", ""));
   return {
@@ -187,10 +184,7 @@ export async function getSitesDisk(conn: SshConnection) {
 }
 
 export async function getLogFiles(conn: SshConnection) {
-  const out = await runCommand(
-    conn,
-    "find /var/log -maxdepth 2 -type f -name '*.log' -o -name '*.gz' 2>/dev/null | head -30 | xargs ls -la --time-style=+%Y-%m-%dT%H:%M:%S 2>/dev/null",
-  );
+  const out = await runCommand(conn, ALLOWED.listLogFiles());
   return out
     .trim()
     .split("\n")
@@ -212,10 +206,7 @@ export async function getLogFiles(conn: SshConnection) {
 }
 
 export async function getProcesses(conn: SshConnection) {
-  const out = await runCommand(
-    conn,
-    "ps aux --sort=-%cpu | head -16 | tail -15",
-  );
+  const out = await runCommand(conn, ALLOWED.topProcesses());
   return out
     .trim()
     .split("\n")
@@ -233,18 +224,9 @@ export async function getProcesses(conn: SshConnection) {
 }
 
 export async function cleanupLogs(conn: SshConnection) {
-  const beforeOut = await runCommand(
-    conn,
-    "du -sb /var/log 2>/dev/null | awk '{print $1}'",
-  );
-  await runCommand(
-    conn,
-    "find /var/log -type f -name '*.gz' -delete; find /var/log -type f -name '*.1' -delete; journalctl --vacuum-time=7d 2>/dev/null; truncate -s 0 /var/log/syslog 2>/dev/null || true",
-  );
-  const afterOut = await runCommand(
-    conn,
-    "du -sb /var/log 2>/dev/null | awk '{print $1}'",
-  );
+  const beforeOut = await runCommand(conn, ALLOWED.diskLogsBefore());
+  await runCommand(conn, ALLOWED.cleanupLogs());
+  const afterOut = await runCommand(conn, ALLOWED.diskLogsBefore());
   const before = parseInt(beforeOut.trim()) || 0;
   const after = parseInt(afterOut.trim()) || 0;
   const freed = Math.max(0, before - after);
@@ -257,15 +239,9 @@ export async function cleanupLogs(conn: SshConnection) {
 }
 
 export async function cleanupApt(conn: SshConnection) {
-  const beforeOut = await runCommand(
-    conn,
-    "du -sb /var/cache/apt 2>/dev/null | awk '{print $1}'",
-  );
-  await runCommand(conn, "apt-get clean 2>/dev/null; apt-get autoclean 2>/dev/null || true");
-  const afterOut = await runCommand(
-    conn,
-    "du -sb /var/cache/apt 2>/dev/null | awk '{print $1}'",
-  );
+  const beforeOut = await runCommand(conn, ALLOWED.diskAptBefore());
+  await runCommand(conn, ALLOWED.aptClean());
+  const afterOut = await runCommand(conn, ALLOWED.diskAptBefore());
   const before = parseInt(beforeOut.trim()) || 0;
   const after = parseInt(afterOut.trim()) || 0;
   const freed = Math.max(0, before - after);
@@ -278,16 +254,9 @@ export async function cleanupApt(conn: SshConnection) {
 }
 
 export async function cleanupNpm(conn: SshConnection) {
-  const beforeOut = await runCommand(
-    conn,
-    "(du -sb ~/.npm 2>/dev/null; du -sb /root/.npm 2>/dev/null) | awk '{sum+=$1} END{print sum}'",
-  );
-  await runCommand(conn, "npm cache clean --force 2>/dev/null || true; find /home -name '.npm' -type d 2>/dev/null | xargs du -sb 2>/dev/null || true");
-  await runCommand(conn, "npm cache clean --force 2>/dev/null || true");
-  const afterOut = await runCommand(
-    conn,
-    "(du -sb ~/.npm 2>/dev/null; du -sb /root/.npm 2>/dev/null) | awk '{sum+=$1} END{print sum}'",
-  );
+  const beforeOut = await runCommand(conn, ALLOWED.diskNpmBefore());
+  await runCommand(conn, ALLOWED.npmCacheClean());
+  const afterOut = await runCommand(conn, ALLOWED.diskNpmBefore());
   const before = parseInt(beforeOut.trim()) || 0;
   const after = parseInt(afterOut.trim()) || 0;
   const freed = Math.max(0, before - after);
@@ -312,10 +281,7 @@ function formatUptime(ms: number): string {
 }
 
 export async function getPm2Processes(conn: SshConnection) {
-  const homeOut = await runCommand(
-    conn,
-    "ls -d /home/*/.pm2 2>/dev/null | sed 's|/home/||;s|/.pm2||'",
-  ).catch(() => "");
+  const homeOut = await runCommand(conn, ALLOWED.pm2FindUsers()).catch(() => "");
   const users = homeOut.trim().split("\n").filter(Boolean);
 
   const allProcs: Array<Record<string, unknown> & { _owner: string }> = [];
@@ -323,10 +289,7 @@ export async function getPm2Processes(conn: SshConnection) {
   for (const user of users) {
     if (!/^[\w\-]+$/.test(user)) continue;
     try {
-      const out = await runCommand(
-        conn,
-        `sudo -u ${user} bash -c "export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; pm2 jlist 2>/dev/null || echo '[]'"`,
-      );
+      const out = await runCommand(conn, ALLOWED.pm2ListForUser(user));
       const trimmed = out.trim();
       if (trimmed && trimmed !== "[]") {
         try {
@@ -374,10 +337,7 @@ async function verifyProcessOwner(
 ): Promise<boolean> {
   if (!/^[\w\-]+$/.test(owner)) return false;
   try {
-    const out = await runCommand(
-      conn,
-      `sudo -u ${owner} bash -c "export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; pm2 jlist 2>/dev/null || echo '[]'"`,
-    );
+    const out = await runCommand(conn, ALLOWED.pm2ListForUser(owner));
     const procs = JSON.parse(out.trim() || "[]");
     if (!Array.isArray(procs)) return false;
     return procs.some((p: Record<string, unknown>) => p.name === processName);
@@ -405,7 +365,7 @@ export async function pm2Action(
   try {
     const { stdout, stderr, code } = await runCommandWithExitCode(
       conn,
-      `sudo -u ${owner} bash -c "export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; pm2 ${action} ${processName} 2>&1"`,
+      ALLOWED.pm2ActionForUser(action, owner, processName),
     );
     const output = (stdout + stderr).trim();
     return { success: code === 0, output };

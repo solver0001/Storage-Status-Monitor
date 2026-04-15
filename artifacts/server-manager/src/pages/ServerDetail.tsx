@@ -193,6 +193,8 @@ export default function ServerDetail() {
   const [expandedPm2, setExpandedPm2] = useState<string | null>(null);
   const [filePath, setFilePath] = useState("/");
   const [viewingFile, setViewingFile] = useState<string | null>(null);
+  const [fileSortBy, setFileSortBy] = useState<"name" | "size" | "modified">("name");
+  const [fileSortDir, setFileSortDir] = useState<"asc" | "desc">("asc");
   const [selectedNginxDomain, setSelectedNginxDomain] = useState<string | null>(null);
 
   const { data: server, isLoading: loadingServer } = useGetServer(id!, {
@@ -920,9 +922,27 @@ export default function ServerDetail() {
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="border-b border-border">
-                        <th className="text-left px-4 py-2 font-medium text-muted-foreground">Name</th>
-                        <th className="text-right px-4 py-2 font-medium text-muted-foreground hidden sm:table-cell">Size</th>
-                        <th className="text-right px-4 py-2 font-medium text-muted-foreground hidden md:table-cell">Modified</th>
+                        {(["name", "size", "modified"] as const).map((col) => (
+                          <th
+                            key={col}
+                            onClick={() => {
+                              if (fileSortBy === col) {
+                                setFileSortDir(fileSortDir === "asc" ? "desc" : "asc");
+                              } else {
+                                setFileSortBy(col);
+                                setFileSortDir("asc");
+                              }
+                            }}
+                            className={`${col === "name" ? "text-left" : "text-right"} px-4 py-2 font-medium text-muted-foreground cursor-pointer select-none hover:text-foreground transition-colors ${col === "size" ? "hidden sm:table-cell" : ""} ${col === "modified" ? "hidden md:table-cell" : ""}`}
+                          >
+                            <span className="inline-flex items-center gap-1">
+                              {col.charAt(0).toUpperCase() + col.slice(1)}
+                              {fileSortBy === col && (
+                                <span className="text-primary">{fileSortDir === "asc" ? "↑" : "↓"}</span>
+                              )}
+                            </span>
+                          </th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody>
@@ -930,7 +950,11 @@ export default function ServerDetail() {
                         .sort((a, b) => {
                           if (a.type === "dir" && b.type !== "dir") return -1;
                           if (a.type !== "dir" && b.type === "dir") return 1;
-                          return a.name.localeCompare(b.name);
+                          let cmp = 0;
+                          if (fileSortBy === "name") cmp = a.name.localeCompare(b.name);
+                          else if (fileSortBy === "size") cmp = (a.size ?? 0) - (b.size ?? 0);
+                          else if (fileSortBy === "modified") cmp = (a.modified ?? "").localeCompare(b.modified ?? "");
+                          return fileSortDir === "asc" ? cmp : -cmp;
                         })
                         .map((entry) => (
                           <tr

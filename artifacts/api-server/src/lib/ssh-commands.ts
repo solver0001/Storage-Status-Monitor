@@ -31,44 +31,54 @@ export const ALLOWED = {
   loadAvg: () => "cat /proc/loadavg | awk '{print $1,$2,$3}'",
   cpuPercent: () =>
     "top -bn2 -d0.5 | grep 'Cpu(s)' | tail -1 | awk '{print $2+$4}'",
-  diskUsage: () => "df -h",
+  diskRootUsage: () =>
+    "df -BG / | tail -1 | awk '{print $1,$2,$3,$4,$5,$6}'",
   diskSitesUsage: () =>
     "du -sb /home/*/htdocs/* 2>/dev/null | sort -rn | head -30",
 
   // ── Logs ───────────────────────────────────────────────────────────────────
-  listLogFiles: () => "du -sh /var/log/*.log /var/log/**/*.log 2>/dev/null | sort -rh | head -30",
-  readLogFile: (logPath: string) => {
-    if (!/^\/var\/log\/[\w/.\-]+\.log$/.test(logPath))
-      throw new Error(`Log path not allowed: ${logPath}`);
-    return `tail -200 ${logPath}`;
-  },
+  listLogFiles: () =>
+    "find /var/log -maxdepth 2 -type f \\( -name '*.log' -o -name '*.gz' \\) 2>/dev/null | head -30 | xargs ls -la --time-style=+%Y-%m-%dT%H:%M:%S 2>/dev/null",
 
   // ── Processes ──────────────────────────────────────────────────────────────
-  topProcesses: () =>
-    "ps aux --sort=-%cpu | head -20 | awk 'NR>1 {print $1,$2,$3,$4,$11}'",
+  topProcesses: () => "ps aux --sort=-%cpu | head -16 | tail -15",
 
   // ── Cleanup ────────────────────────────────────────────────────────────────
-  diskBefore: () => "df -h / | tail -1",
+  diskLogsBefore: () => "du -sb /var/log 2>/dev/null | awk '{print $1}'",
   cleanupLogs: () =>
-    "journalctl --vacuum-size=50M 2>/dev/null; find /var/log -type f -name '*.gz' -delete 2>/dev/null; find /var/log -type f -name '*.1' -delete 2>/dev/null; echo done",
+    "find /var/log -type f -name '*.gz' -delete; find /var/log -type f -name '*.1' -delete; journalctl --vacuum-time=7d 2>/dev/null; truncate -s 0 /var/log/syslog 2>/dev/null || true",
+  diskAptBefore: () => "du -sb /var/cache/apt 2>/dev/null | awk '{print $1}'",
   aptClean: () => "apt-get clean 2>/dev/null; apt-get autoclean 2>/dev/null || true",
-  npmCacheInfo: () =>
-    "find /home -name '.npm' -type d 2>/dev/null | xargs du -sb 2>/dev/null || true",
-  npmCacheClean: () => "npm cache clean --force 2>/dev/null || true",
+  diskNpmBefore: () =>
+    "(du -sb ~/.npm 2>/dev/null; du -sb /root/.npm 2>/dev/null) | awk '{sum+=$1} END{print sum}'",
+  npmCacheClean: () =>
+    "npm cache clean --force 2>/dev/null || true; find /home -name '.npm' -type d 2>/dev/null | xargs du -sb 2>/dev/null || true",
 
   // ── PM2 ────────────────────────────────────────────────────────────────────
-  pm2List: () => "pm2 list --json 2>/dev/null || echo '[]'",
-  pm2Logs: (name: string, lines: number) => {
-    assertDomain(name); // re-use domain-like validation for pm2 process names
-    if (!Number.isInteger(lines) || lines < 1 || lines > 1000)
-      throw new Error("Invalid line count");
-    return `pm2 logs ${name} --lines ${lines} --nostream 2>&1 || true`;
+  pm2FindUsers: () =>
+    "ls -d /home/*/.pm2 2>/dev/null | sed 's|/home/||;s|/.pm2||'",
+  pm2ListForUser: (user: string) => {
+    assertUsername(user);
+    return (
+      `sudo -u ${user} bash -c ` +
+      `"export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; ` +
+      `pm2 jlist 2>/dev/null || echo '[]'"`
+    );
   },
-  pm2Action: (action: "restart" | "stop" | "start" | "flush" | "delete", name: string) => {
+  pm2ActionForUser: (
+    action: "restart" | "stop" | "start" | "flush" | "delete",
+    user: string,
+    processName: string,
+  ) => {
     if (!["restart", "stop", "start", "flush", "delete"].includes(action))
       throw new Error(`PM2 action not allowed: ${action}`);
-    assertDomain(name);
-    return `pm2 ${action} ${name} 2>&1`;
+    assertUsername(user);
+    assertUsername(processName);
+    return (
+      `sudo -u ${user} bash -c ` +
+      `"export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; ` +
+      `pm2 ${action} ${processName} 2>&1"`
+    );
   },
 
   // ── Sites (home dirs) ──────────────────────────────────────────────────────
@@ -90,14 +100,17 @@ export const ALLOWED = {
   },
   nginxFindConfig: (domain: string) => {
     assertDomain(domain);
-    return [
+    const candidates = [
       `/etc/nginx/sites-enabled/${domain}.conf`,
       `/etc/nginx/sites-enabled/${domain}`,
       `/etc/nginx/sites-available/${domain}.conf`,
       `/etc/nginx/sites-available/${domain}`,
-    ]
-      .map((p) => `([ -f "${p}" ] || [ -L "${p}" ]) && echo "${p}"`)
-      .join("; ");
+    ];
+    return (
+      "for p in " +
+      candidates.map((p) => `"${p}"`).join(" ") +
+      '; do if [ -f "$p" ] || [ -L "$p" ]; then realpath "$p" 2>/dev/null || readlink -f "$p" 2>/dev/null || echo "$p"; break; fi; done'
+    );
   },
   nginxReload: () => "nginx -t 2>&1 && systemctl reload nginx 2>&1",
 
