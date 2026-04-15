@@ -135,6 +135,15 @@ export const ALLOWED = {
   // ── UFW ────────────────────────────────────────────────────────────────────
   ufwStatus: () => "ufw status numbered 2>/dev/null || echo inactive",
 
+  // ── Path resolution ────────────────────────────────────────────────────────
+  // Resolves a path to its canonical (symlink-free) absolute path via the SSH
+  // exec channel. Called before SFTP operations to enforce allowed-root policy.
+  canonicalPath: (p: string) => {
+    if (!p || !p.startsWith("/") || p.includes("'") || p.includes('"'))
+      throw new Error("Path not suitable for realpath");
+    return `realpath -e '${p}' 2>/dev/null || readlink -f '${p}' 2>/dev/null`;
+  },
+
   // ── Test connection ────────────────────────────────────────────────────────
   testConnection: () => "echo ok",
 } as const;

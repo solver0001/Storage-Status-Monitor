@@ -463,7 +463,7 @@ export function validateSftpPath(p: string): void {
 
 function withSftp<T>(
   conn: SshConnection,
-  fn: (sftp: SFTPWrapper) => Promise<T>,
+  fn: (sftp: SFTPWrapper, client: InstanceType<typeof Client>) => Promise<T>,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
     const client = new Client();
@@ -473,7 +473,7 @@ function withSftp<T>(
           client.end();
           return reject(err);
         }
-        fn(sftp)
+        fn(sftp, client)
           .then((result) => {
             client.end();
             resolve(result);
@@ -486,6 +486,21 @@ function withSftp<T>(
     });
     client.on("error", reject);
     client.connect(buildConnectConfig(conn));
+  });
+}
+
+function execOnClient(
+  client: InstanceType<typeof Client>,
+  command: string,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    client.exec(command, (err, stream) => {
+      if (err) return reject(err);
+      let out = "";
+      stream.on("data", (d: Buffer) => { out += d.toString(); });
+      stream.stderr.on("data", (_d: Buffer) => {});
+      stream.on("close", () => resolve(out));
+    });
   });
 }
 
@@ -505,60 +520,44 @@ export async function listDirectory(
   validateSftpPath(path);
   const normalized = path.replace(/\/+/g, "/").replace(/(.)\/$/, "$1") || "/";
 
-  return withSftp(conn, (sftp) => {
+  return withSftp(conn, async (sftp, client) => {
+    // Resolve canonical path on the same SSH connection as SFTP to avoid
+    // an extra connection round-trip. Hard-reject if resolution fails.
+    const canonicalOut = await execOnClient(client, ALLOWED.canonicalPath(normalized)).catch(() => "");
+    const canonical = canonicalOut.trim().split("\n")[0]?.trim() || "";
+    if (!canonical) throw new Error("Could not resolve canonical path — access denied");
+    const allowed = ALLOWED_PATH_PREFIXES.some(
+      (prefix) => canonical === prefix || canonical.startsWith(prefix + "/"),
+    );
+    if (!allowed) throw new Error(`Canonical path '${canonical}' is outside allowed directories`);
+
     return new Promise((resolve, reject) => {
-      let realpathDone = false;
-
-      const doReaddir = (canonicalPath?: string) => {
-        if (canonicalPath) {
-          const allowed = ALLOWED_PATH_PREFIXES.some(
-            (prefix) => canonicalPath === prefix || canonicalPath.startsWith(prefix + "/"),
-          );
-          if (!allowed) {
-            return reject(new Error(`Canonical path '${canonicalPath}' escapes allowed directories`));
-          }
-        }
-        sftp.readdir(normalized, (err, list) => {
-          if (err) return reject(err);
-          const entries: DirectoryEntry[] = (list || []).map((entry) => {
-            const mode = entry.attrs.mode ?? 0;
-            const ifmt = mode & 0o170000;
-            const isDir = ifmt === 0o040000;
-            const isLink = ifmt === 0o120000;
-            return {
-              name: entry.filename,
-              path: `${normalized.replace(/\/$/, "")}/${entry.filename}`,
-              type: isLink ? ("link" as const) : isDir ? ("dir" as const) : ("file" as const),
-              size: entry.attrs.size ?? 0,
-              sizeHuman: formatBytes(entry.attrs.size ?? 0),
-              modified: entry.attrs.mtime
-                ? new Date((entry.attrs.mtime as number) * 1000).toISOString()
-                : "",
-            };
-          });
-          entries.sort((a, b) => {
-            if (a.type !== b.type) {
-              if (a.type === "dir") return -1;
-              if (b.type === "dir") return 1;
-            }
-            return a.name.localeCompare(b.name);
-          });
-          resolve({ path: normalized, entries });
+      sftp.readdir(canonical, (err, list) => {
+        if (err) return reject(err);
+        const entries: DirectoryEntry[] = (list || []).map((entry) => {
+          const mode = entry.attrs.mode ?? 0;
+          const ifmt = mode & 0o170000;
+          const isDir = ifmt === 0o040000;
+          const isLink = ifmt === 0o120000;
+          return {
+            name: entry.filename,
+            path: `${canonical.replace(/\/$/, "")}/${entry.filename}`,
+            type: isLink ? ("link" as const) : isDir ? ("dir" as const) : ("file" as const),
+            size: entry.attrs.size ?? 0,
+            sizeHuman: formatBytes(entry.attrs.size ?? 0),
+            modified: entry.attrs.mtime
+              ? new Date((entry.attrs.mtime as number) * 1000).toISOString()
+              : "",
+          };
         });
-      };
-
-      const realpathTimeout = setTimeout(() => {
-        if (!realpathDone) {
-          realpathDone = true;
-          doReaddir();
-        }
-      }, 5000);
-
-      sftp.realpath(normalized, (rpErr, canonical) => {
-        if (realpathDone) return;
-        clearTimeout(realpathTimeout);
-        realpathDone = true;
-        doReaddir(rpErr ? undefined : canonical);
+        entries.sort((a, b) => {
+          if (a.type !== b.type) {
+            if (a.type === "dir") return -1;
+            if (b.type === "dir") return 1;
+          }
+          return a.name.localeCompare(b.name);
+        });
+        resolve({ path: canonical, entries });
       });
     });
   });
@@ -572,52 +571,36 @@ export async function readSftpFile(
 ): Promise<{ path: string; content: string; truncated: boolean }> {
   validateSftpPath(path);
 
-  return withSftp(conn, (sftp) => {
+  return withSftp(conn, async (sftp, client) => {
+    // Resolve canonical path on the same SSH connection as SFTP.  Hard-reject
+    // on empty result or if the canonical path escapes allowed roots.
+    const canonicalOut = await execOnClient(client, ALLOWED.canonicalPath(path)).catch(() => "");
+    const canonical = canonicalOut.trim().split("\n")[0]?.trim() || "";
+    if (!canonical) throw new Error("Could not resolve canonical path — access denied");
+    const allowedCanon = ALLOWED_PATH_PREFIXES.some(
+      (prefix) => canonical === prefix || canonical.startsWith(prefix + "/"),
+    );
+    if (!allowedCanon) throw new Error(`Canonical path '${canonical}' is outside allowed directories`);
+
     return new Promise((resolve, reject) => {
-      let realpathDone = false;
+      sftp.stat(canonical, (statErr, attrs) => {
+        const fileSize = statErr ? 0 : (attrs.size ?? 0);
+        const truncated = fileSize > MAX_FILE_READ;
+        const streamOpts = truncated ? { start: 0, end: MAX_FILE_READ - 1 } : {};
+        const stream = sftp.createReadStream(canonical, streamOpts);
+        const chunks: Buffer[] = [];
 
-      const doRead = (canonicalPath?: string) => {
-        if (canonicalPath) {
-          const allowed = ALLOWED_PATH_PREFIXES.some(
-            (prefix) => canonicalPath === prefix || canonicalPath.startsWith(prefix + "/"),
-          );
-          if (!allowed) {
-            return reject(new Error(`Canonical path '${canonicalPath}' escapes allowed directories`));
-          }
-        }
-        sftp.stat(path, (statErr, attrs) => {
-          const fileSize = statErr ? 0 : (attrs.size ?? 0);
-          const truncated = fileSize > MAX_FILE_READ;
-          const streamOpts = truncated ? { start: 0, end: MAX_FILE_READ - 1 } : {};
-          const stream = sftp.createReadStream(path, streamOpts);
-          const chunks: Buffer[] = [];
-
-          stream.on("data", (chunk: Buffer) => {
-            chunks.push(chunk);
-          });
-          stream.on("close", () => {
-            resolve({
-              path,
-              content: Buffer.concat(chunks).toString("utf8"),
-              truncated,
-            });
-          });
-          stream.on("error", reject);
+        stream.on("data", (chunk: Buffer) => {
+          chunks.push(chunk);
         });
-      };
-
-      const realpathTimeout = setTimeout(() => {
-        if (!realpathDone) {
-          realpathDone = true;
-          doRead();
-        }
-      }, 5000);
-
-      sftp.realpath(path, (rpErr, canonical) => {
-        if (realpathDone) return;
-        clearTimeout(realpathTimeout);
-        realpathDone = true;
-        doRead(rpErr ? undefined : canonical);
+        stream.on("close", () => {
+          resolve({
+            path: canonical,
+            content: Buffer.concat(chunks).toString("utf8"),
+            truncated,
+          });
+        });
+        stream.on("error", reject);
       });
     });
   });
