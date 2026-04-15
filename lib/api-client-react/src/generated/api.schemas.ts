@@ -193,6 +193,28 @@ export interface UfwRule {
   proto: string;
 }
 
+export type DeployStepStatus =
+  (typeof DeployStepStatus)[keyof typeof DeployStepStatus];
+
+export const DeployStepStatus = {
+  ok: "ok",
+  error: "error",
+  skipped: "skipped",
+} as const;
+
+export interface DeployStep {
+  step: string;
+  status: DeployStepStatus;
+  message: string;
+}
+
+export interface DeployResult {
+  success: boolean;
+  steps: DeployStep[];
+  siteUser?: string;
+  siteDir?: string;
+}
+
 export type ListFilesParams = {
   path: string;
 };
@@ -213,3 +235,19 @@ export const GetPm2LogsType = {
   out: "out",
   err: "err",
 } as const;
+
+export type DeploySiteBody = {
+  /** Domain name for the site */
+  domain: string;
+  /** Application port (e.g. 3000) */
+  port: number;
+  /** Entry point file (e.g. server.js, index.js) */
+  entryPoint: string;
+  /** Zip archive of the Node.js application */
+  zipFile: Blob;
+  /** Set to true to create a PostgreSQL database */
+  createDb?: string;
+  dbName?: string;
+  dbUser?: string;
+  dbPassword?: string;
+};

@@ -631,6 +631,59 @@ paths:
               schema:
                 $ref: "#/components/schemas/Pm2Logs"
 
+  /servers/{id}/deploy:
+    post:
+      operationId: deploySite
+      tags: [servers]
+      summary: Deploy a Node.js application to the server
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                domain:
+                  type: string
+                  description: Domain name for the site
+                port:
+                  type: integer
+                  description: Application port (e.g. 3000)
+                entryPoint:
+                  type: string
+                  description: Entry point file (e.g. server.js, index.js)
+                zipFile:
+                  type: string
+                  format: binary
+                  description: Zip archive of the Node.js application
+                createDb:
+                  type: string
+                  description: Set to true to create a PostgreSQL database
+                dbName:
+                  type: string
+                dbUser:
+                  type: string
+                dbPassword:
+                  type: string
+              required:
+                - domain
+                - port
+                - entryPoint
+                - zipFile
+      responses:
+        "200":
+          description: Deployment result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeployResult"
+
 components:
   schemas:
     HealthStatus:
@@ -1031,3 +1084,35 @@ components:
         - action
         - from
         - proto
+
+    DeployStep:
+      type: object
+      properties:
+        step:
+          type: string
+        status:
+          type: string
+          enum: [ok, error, skipped]
+        message:
+          type: string
+      required:
+        - step
+        - status
+        - message
+
+    DeployResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeployStep"
+        siteUser:
+          type: string
+        siteDir:
+          type: string
+      required:
+        - success
+        - steps

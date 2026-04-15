@@ -21,6 +21,8 @@ import type {
   ConnectionTestResult,
   CreateServerBody,
   CronEntry,
+  DeployResult,
+  DeploySiteBody,
   DirectoryListing,
   DiskUsage,
   FileContent,
@@ -2524,3 +2526,107 @@ export function useGetPm2Logs<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Deploy a Node.js application to the server
+ */
+export const getDeploySiteUrl = (id: string) => {
+  return `/api/servers/${id}/deploy`;
+};
+
+export const deploySite = async (
+  id: string,
+  deploySiteBody: DeploySiteBody,
+  options?: RequestInit,
+): Promise<DeployResult> => {
+  const formData = new FormData();
+  formData.append(`domain`, deploySiteBody.domain);
+  formData.append(`port`, deploySiteBody.port.toString());
+  formData.append(`entryPoint`, deploySiteBody.entryPoint);
+  formData.append(`zipFile`, deploySiteBody.zipFile);
+  if (deploySiteBody.createDb !== undefined) {
+    formData.append(`createDb`, deploySiteBody.createDb);
+  }
+  if (deploySiteBody.dbName !== undefined) {
+    formData.append(`dbName`, deploySiteBody.dbName);
+  }
+  if (deploySiteBody.dbUser !== undefined) {
+    formData.append(`dbUser`, deploySiteBody.dbUser);
+  }
+  if (deploySiteBody.dbPassword !== undefined) {
+    formData.append(`dbPassword`, deploySiteBody.dbPassword);
+  }
+
+  return customFetch<DeployResult>(getDeploySiteUrl(id), {
+    ...options,
+    method: "POST",
+    body: formData,
+  });
+};
+
+export const getDeploySiteMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deploySite>>,
+    TError,
+    { id: string; data: BodyType<DeploySiteBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deploySite>>,
+  TError,
+  { id: string; data: BodyType<DeploySiteBody> },
+  TContext
+> => {
+  const mutationKey = ["deploySite"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deploySite>>,
+    { id: string; data: BodyType<DeploySiteBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return deploySite(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeploySiteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deploySite>>
+>;
+export type DeploySiteMutationBody = BodyType<DeploySiteBody>;
+export type DeploySiteMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Deploy a Node.js application to the server
+ */
+export const useDeploySite = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deploySite>>,
+    TError,
+    { id: string; data: BodyType<DeploySiteBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deploySite>>,
+  TError,
+  { id: string; data: BodyType<DeploySiteBody> },
+  TContext
+> => {
+  return useMutation(getDeploySiteMutationOptions(options));
+};

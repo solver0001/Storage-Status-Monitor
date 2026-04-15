@@ -824,6 +824,158 @@ export interface UfwRule {
   proto: string;
 }
 
+// ─── Deploy helpers ──────────────────────────────────────────────────────────
+
+export interface DeployStep {
+  step: string;
+  status: "ok" | "error" | "skipped";
+  message: string;
+}
+
+export interface DeployOpts {
+  domain: string;
+  port: number;
+  entryPoint: string;
+  zipBuffer: Buffer;
+  createDb: boolean;
+  dbName?: string;
+  dbUser?: string;
+  dbPassword?: string;
+}
+
+export async function deploySite(
+  conn: SshConnection,
+  opts: DeployOpts,
+): Promise<{ success: boolean; steps: DeployStep[]; siteUser?: string; siteDir?: string }> {
+  const steps: DeployStep[] = [];
+  let siteUser = "";
+  let siteDir = "";
+
+  // Step 1: Check CloudPanel
+  const hasClp = (await runCommand(conn, ALLOWED.checkClpctl()).catch(() => "no")).trim();
+  steps.push({ step: "Check CloudPanel", status: hasClp === "yes" ? "ok" : "skipped", message: hasClp === "yes" ? "CloudPanel CLI available" : "CloudPanel not found, using manual setup" });
+
+  // Step 2: Create site
+  if (hasClp === "yes") {
+    try {
+      const out = await runCommand(conn, ALLOWED.clpctlAddNodeSite(opts.domain, 20, opts.port));
+      steps.push({ step: "Create site", status: "ok", message: out.trim().slice(0, 200) || "Site created via CloudPanel" });
+    } catch (e) {
+      steps.push({ step: "Create site", status: "error", message: e instanceof Error ? e.message : String(e) });
+      return { success: false, steps };
+    }
+
+    // Get site user
+    const userOut = await runCommand(conn, ALLOWED.clpctlGetSiteUser(opts.domain)).catch(() => "");
+    siteUser = userOut.trim();
+    if (!siteUser) {
+      steps.push({ step: "Find site user", status: "error", message: "Could not determine site user" });
+      return { success: false, steps };
+    }
+    steps.push({ step: "Find site user", status: "ok", message: `User: ${siteUser}` });
+  } else {
+    // Manual: derive user from domain (first part before dot)
+    siteUser = opts.domain.replace(/\./g, "").slice(0, 32);
+    steps.push({ step: "Create site", status: "skipped", message: "Manual mode: no CloudPanel site creation" });
+    steps.push({ step: "Find site user", status: "ok", message: `Derived user: ${siteUser}` });
+  }
+
+  // Step 3: Find site directory
+  const siteDirOut = await runCommand(conn, ALLOWED.findSiteDir(opts.domain)).catch(() => "");
+  siteDir = siteDirOut.trim();
+  if (!siteDir) {
+    siteDir = `/home/${siteUser}/htdocs/${opts.domain}`;
+    await runCommand(conn, ALLOWED.mkdirSiteDir(siteUser, opts.domain)).catch(() => "");
+  }
+  steps.push({ step: "Site directory", status: "ok", message: siteDir });
+
+  // Step 4: Upload zip via SFTP
+  const zipRemotePath = `${siteDir}/__deploy_upload.zip`;
+  try {
+    await uploadViaSftp(conn, opts.zipBuffer, zipRemotePath);
+    steps.push({ step: "Upload zip", status: "ok", message: `Uploaded ${(opts.zipBuffer.length / 1024 / 1024).toFixed(2)} MB` });
+  } catch (e) {
+    steps.push({ step: "Upload zip", status: "error", message: e instanceof Error ? e.message : String(e) });
+    return { success: false, steps };
+  }
+
+  // Step 5: Validate + extract zip
+  try {
+    const listOut = await runCommand(conn, ALLOWED.listZipEntries(zipRemotePath));
+    const unsafeEntry = listOut.split("\n").some((line) => {
+      const parts = line.trim().split(/\s+/);
+      const name = parts[parts.length - 1] || "";
+      return name.startsWith("/") || name.includes("..") || name.startsWith("~");
+    });
+    if (unsafeEntry) {
+      steps.push({ step: "Extract zip", status: "error", message: "Archive contains unsafe paths (absolute, .., or ~). Aborting." });
+      return { success: false, steps };
+    }
+    const extractOut = await runCommand(conn, ALLOWED.extractZip(zipRemotePath, siteDir));
+    steps.push({ step: "Extract zip", status: "ok", message: extractOut.trim().split("\n").slice(-2).join("; ").slice(0, 200) || "Extracted" });
+  } catch (e) {
+    steps.push({ step: "Extract zip", status: "error", message: e instanceof Error ? e.message : String(e) });
+    return { success: false, steps };
+  }
+
+  // Step 6: Chown
+  try {
+    await runCommand(conn, ALLOWED.chownDir(siteUser, siteDir));
+    steps.push({ step: "Set ownership", status: "ok", message: `chown ${siteUser}:${siteUser}` });
+  } catch (e) {
+    steps.push({ step: "Set ownership", status: "error", message: e instanceof Error ? e.message : String(e) });
+  }
+
+  // Step 7: npm install
+  try {
+    const npmOut = await runCommand(conn, ALLOWED.npmInstallInDir(siteDir, siteUser));
+    const lastLines = npmOut.trim().split("\n").slice(-3).join("; ");
+    steps.push({ step: "npm install", status: "ok", message: lastLines.slice(0, 200) || "Dependencies installed" });
+  } catch (e) {
+    steps.push({ step: "npm install", status: "error", message: e instanceof Error ? e.message : String(e) });
+  }
+
+  // Step 8: Create database (optional)
+  if (opts.createDb && opts.dbName && opts.dbUser && opts.dbPassword) {
+    try {
+      if (hasClp === "yes") {
+        const dbOut = await runCommand(conn, ALLOWED.clpctlDbAdd(opts.domain, opts.dbName, opts.dbUser, opts.dbPassword));
+        steps.push({ step: "Create database", status: "ok", message: dbOut.trim().slice(0, 200) || "Database created via CloudPanel" });
+      } else {
+        const dbOut = await runCommand(conn, ALLOWED.createPostgresDb(opts.dbName, opts.dbUser, opts.dbPassword));
+        steps.push({ step: "Create database", status: "ok", message: dbOut.trim().slice(0, 200) || "PostgreSQL database created" });
+      }
+    } catch (e) {
+      steps.push({ step: "Create database", status: "error", message: e instanceof Error ? e.message : String(e) });
+    }
+  } else {
+    steps.push({ step: "Create database", status: "skipped", message: "Not requested" });
+  }
+
+  // Step 9: Start with PM2
+  const appName = opts.domain.replace(/\./g, "-");
+  try {
+    const pm2Out = await runCommand(conn, ALLOWED.pm2StartSite(siteUser, siteDir, opts.entryPoint, appName, opts.port));
+    steps.push({ step: "Start PM2", status: "ok", message: pm2Out.trim().split("\n").slice(-2).join("; ").slice(0, 200) || "App started" });
+  } catch (e) {
+    steps.push({ step: "Start PM2", status: "error", message: e instanceof Error ? e.message : String(e) });
+  }
+
+  const hasError = steps.some((s) => s.status === "error");
+  return { success: !hasError, steps, siteUser, siteDir };
+}
+
+function uploadViaSftp(conn: SshConnection, buffer: Buffer, remotePath: string): Promise<void> {
+  return withSftp(conn, async (sftp) => {
+    return new Promise((resolve, reject) => {
+      const ws = sftp.createWriteStream(remotePath);
+      ws.on("close", () => resolve());
+      ws.on("error", reject);
+      ws.end(buffer);
+    });
+  });
+}
+
 export async function getUfwRules(conn: SshConnection): Promise<UfwRule[]> {
   const out = await runCommand(conn, ALLOWED.ufwStatus()).catch(() => "inactive");
   const rules: UfwRule[] = [];

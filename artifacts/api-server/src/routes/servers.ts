@@ -37,7 +37,9 @@ import {
   ReloadNginxParams,
   GetCronJobsParams,
   GetUfwRulesParams,
+  DeploySiteParams,
 } from "@workspace/api-zod";
+import multer from "multer";
 import {
   testConnection,
   getSystemInfo,
@@ -58,9 +60,11 @@ import {
   reloadNginx,
   getCronJobs,
   getUfwRules,
+  deploySite,
   SFTP_ROOT_DIRS,
 } from "../lib/ssh.js";
 
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 100 * 1024 * 1024 } });
 const router = Router();
 
 router.get("/servers", async (req, res) => {
@@ -501,6 +505,61 @@ router.get("/servers/:id/ufw", async (req, res) => {
   if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
   const rules = await getUfwRules(conn);
   res.json(rules);
+});
+
+router.post("/servers/:id/deploy", upload.single("zipFile"), async (req, res) => {
+  try {
+    const { id } = DeploySiteParams.parse(req.params);
+    const conn = await getServerConn(id);
+    if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
+
+    const file = req.file;
+    if (!file) { res.status(400).json({ error: "zipFile is required" }); return; }
+
+    const domain = String(req.body.domain || "").trim();
+    const port = parseInt(req.body.port, 10);
+    const entryPoint = String(req.body.entryPoint || "").trim();
+    const createDb = req.body.createDb === "true";
+
+    if (!domain || !port || isNaN(port) || port < 1 || port > 65535) {
+      res.status(400).json({ error: "Valid domain and port (1-65535) are required" });
+      return;
+    }
+    if (!entryPoint || !/^[\w\-]+\.(?:js|ts|mjs|cjs)$/.test(entryPoint)) {
+      res.status(400).json({ error: "Entry point must be a valid JS/TS filename (e.g. index.js)" });
+      return;
+    }
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9\-.]*[a-zA-Z0-9]$/.test(domain) && !/^[a-zA-Z0-9]$/.test(domain)) {
+      res.status(400).json({ error: "Invalid domain name" });
+      return;
+    }
+    if (createDb) {
+      const dbIdRe = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/;
+      if (!req.body.dbName || !dbIdRe.test(req.body.dbName)) { res.status(400).json({ error: "Invalid database name" }); return; }
+      if (!req.body.dbUser || !dbIdRe.test(req.body.dbUser)) { res.status(400).json({ error: "Invalid database user" }); return; }
+      if (!req.body.dbPassword) { res.status(400).json({ error: "Database password is required" }); return; }
+    }
+
+    const result = await deploySite(conn, {
+      domain,
+      port,
+      entryPoint,
+      zipBuffer: file.buffer,
+      createDb,
+      dbName: req.body.dbName || undefined,
+      dbUser: req.body.dbUser || undefined,
+      dbPassword: req.body.dbPassword || undefined,
+    });
+
+    res.json({
+      success: result.success,
+      steps: result.steps,
+      message: result.success ? `Deployed to ${domain}` : "Deployment failed — check steps for details",
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    res.status(500).json({ success: false, steps: [], message: `Deploy error: ${msg}` });
+  }
 });
 
 export default router;

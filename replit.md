@@ -62,6 +62,28 @@ All routes are under `/api/`:
 - `GET /servers/:id/pm2` — list all PM2 processes
 - `POST /servers/:id/pm2/:name/restart|stop|start|flush` — PM2 actions
 - `GET /servers/:id/pm2/:name/logs?type=out|err&owner=<user>` — PM2 log tail
+- `GET /servers/:id/files?path=<path>` — SFTP directory listing
+- `GET /servers/:id/files/content?path=<path>` — SFTP file content (base64)
+- `GET /servers/:id/nginx` — Nginx sites list
+- `GET /servers/:id/nginx/:domain` — Nginx site config
+- `POST /servers/:id/nginx/reload` — reload Nginx
+- `GET /servers/:id/cron` — cron jobs listing
+- `GET /servers/:id/ufw` — UFW firewall rules
+- `POST /servers/:id/deploy` — deploy Node.js app (multipart: domain, port, entryPoint, zipFile, createDb?, dbName?, dbUser?, dbPassword?)
+
+### Additional Features
+- **SFTP File Browser**: browse `/home` and `/etc` with sorting by name/size/date, file content viewer
+- **Nginx Management**: list sites, view configs, reload Nginx
+- **UFW Firewall**: display active firewall rules
+- **Cron Jobs**: list system and user cron entries (handles @reboot/@daily shortcuts)
+- **Live Terminal**: xterm.js + WebSocket SSH terminal
+- **Node.js App Deployment**: upload zip, set domain/port/entry point, optional PostgreSQL creation, auto-start via PM2. Uses CloudPanel CLI when available, falls back to manual setup.
+
+### Security
+- All SSH commands centralized in `ssh-commands.ts` ALLOWED object with input validation
+- SFTP paths restricted to `/home` and `/etc` with canonical path enforcement
+- Deploy zip archives validated for unsafe paths (path traversal, absolute paths) before extraction
+- Database identifiers and entry points validated with regex patterns
 
 ### Codegen
-Run `cd lib/api-spec && pnpm exec orval --config orval.config.ts` after editing openapi.yaml.
+Run `cd lib/api-spec && pnpm run codegen` after editing openapi.yaml.

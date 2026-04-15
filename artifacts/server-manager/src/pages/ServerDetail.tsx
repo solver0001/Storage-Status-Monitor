@@ -26,6 +26,7 @@ import {
   useReloadNginx,
   useGetCronJobs,
   useGetUfwRules,
+  useDeploySite,
   type Pm2Process,
 } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
@@ -60,6 +61,9 @@ import {
   Shield,
   Link2,
   CalendarClock,
+  Upload,
+  Database,
+  Rocket,
 } from "lucide-react";
 
 function DiskBar({ percent }: { percent: number }) {
@@ -102,7 +106,7 @@ function StatCard({
   );
 }
 
-type Tab = "overview" | "sites" | "logs" | "processes" | "pm2" | "files" | "nginx" | "terminal" | "cleanup";
+type Tab = "overview" | "sites" | "logs" | "processes" | "pm2" | "files" | "nginx" | "terminal" | "deploy" | "cleanup";
 
 function Pm2StatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
@@ -196,6 +200,17 @@ export default function ServerDetail() {
   const [fileSortBy, setFileSortBy] = useState<"name" | "size" | "modified">("name");
   const [fileSortDir, setFileSortDir] = useState<"asc" | "desc">("asc");
   const [selectedNginxDomain, setSelectedNginxDomain] = useState<string | null>(null);
+  const [deployForm, setDeployForm] = useState({
+    domain: "",
+    port: "3000",
+    entryPoint: "index.js",
+    createDb: false,
+    dbName: "",
+    dbUser: "",
+    dbPassword: "",
+  });
+  const [deployFile, setDeployFile] = useState<File | null>(null);
+  const [deployResult, setDeployResult] = useState<{ success: boolean; steps: { step: string; status: string; message: string }[]; message: string } | null>(null);
 
   const { data: server, isLoading: loadingServer } = useGetServer(id!, {
     query: { enabled: !!id },
@@ -248,6 +263,7 @@ export default function ServerDetail() {
   const cleanupLogs = useCleanupLogs();
   const cleanupApt = useCleanupApt();
   const cleanupNpm = useCleanupNpm();
+  const deployMutation = useDeploySite();
   const pm2Restart = usePm2Restart();
   const pm2Stop = usePm2Stop();
   const pm2Start = usePm2Start();
@@ -343,6 +359,7 @@ export default function ServerDetail() {
     { id: "processes", label: "Processes", icon: Terminal },
     { id: "pm2", label: "PM2", icon: Play },
     { id: "terminal", label: "Terminal", icon: SquareTerminal },
+    { id: "deploy", label: "Deploy", icon: Rocket },
     { id: "cleanup", label: "Cleanup", icon: Trash2 },
   ];
 
@@ -1156,6 +1173,191 @@ export default function ServerDetail() {
         {tab === "terminal" && (
           <div className="flex flex-col" style={{ height: "calc(100vh - 160px)" }}>
             <SshTerminal serverId={id!} active={tab === "terminal"} />
+          </div>
+        )}
+
+        {tab === "deploy" && (
+          <div className="space-y-6">
+            <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-4">
+              Deploy Node.js Application
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs text-muted-foreground mb-1">Domain</label>
+                  <input
+                    type="text"
+                    placeholder="myapp.example.com"
+                    value={deployForm.domain}
+                    onChange={(e) => setDeployForm((f) => ({ ...f, domain: e.target.value }))}
+                    className="w-full bg-background border border-border rounded px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary/50"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs text-muted-foreground mb-1">Port</label>
+                    <input
+                      type="number"
+                      value={deployForm.port}
+                      onChange={(e) => setDeployForm((f) => ({ ...f, port: e.target.value }))}
+                      className="w-full bg-background border border-border rounded px-3 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-muted-foreground mb-1">Entry Point</label>
+                    <input
+                      type="text"
+                      placeholder="index.js"
+                      value={deployForm.entryPoint}
+                      onChange={(e) => setDeployForm((f) => ({ ...f, entryPoint: e.target.value }))}
+                      className="w-full bg-background border border-border rounded px-3 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs text-muted-foreground mb-1">Application ZIP</label>
+                  <label className="flex items-center gap-2 border border-dashed border-border rounded px-4 py-3 cursor-pointer hover:border-primary/40 transition-colors">
+                    <Upload className="w-4 h-4 text-muted-foreground" />
+                    <span className="text-sm text-muted-foreground">
+                      {deployFile ? deployFile.name : "Choose zip file..."}
+                    </span>
+                    <input
+                      type="file"
+                      accept=".zip"
+                      className="hidden"
+                      onChange={(e) => setDeployFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                  {deployFile && (
+                    <div className="text-xs text-muted-foreground mt-1">
+                      {(deployFile.size / 1024 / 1024).toFixed(2)} MB
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="space-y-4">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="createDb"
+                    checked={deployForm.createDb}
+                    onChange={(e) => setDeployForm((f) => ({ ...f, createDb: e.target.checked }))}
+                    className="rounded border-border"
+                  />
+                  <label htmlFor="createDb" className="text-sm text-foreground flex items-center gap-1.5">
+                    <Database className="w-3.5 h-3.5 text-muted-foreground" />
+                    Create PostgreSQL database
+                  </label>
+                </div>
+                {deployForm.createDb && (
+                  <div className="space-y-3 pl-5 border-l border-border">
+                    <div>
+                      <label className="block text-xs text-muted-foreground mb-1">Database Name</label>
+                      <input
+                        type="text"
+                        placeholder="myapp_db"
+                        value={deployForm.dbName}
+                        onChange={(e) => setDeployForm((f) => ({ ...f, dbName: e.target.value }))}
+                        className="w-full bg-background border border-border rounded px-3 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-muted-foreground mb-1">Database User</label>
+                      <input
+                        type="text"
+                        placeholder="myapp_user"
+                        value={deployForm.dbUser}
+                        onChange={(e) => setDeployForm((f) => ({ ...f, dbUser: e.target.value }))}
+                        className="w-full bg-background border border-border rounded px-3 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-muted-foreground mb-1">Database Password</label>
+                      <input
+                        type="password"
+                        value={deployForm.dbPassword}
+                        onChange={(e) => setDeployForm((f) => ({ ...f, dbPassword: e.target.value }))}
+                        className="w-full bg-background border border-border rounded px-3 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => {
+                  if (!deployFile || !deployForm.domain.trim()) return;
+                  setDeployResult(null);
+                  deployMutation.mutate(
+                    {
+                      id: id!,
+                      data: {
+                        domain: deployForm.domain.trim(),
+                        port: parseInt(deployForm.port, 10),
+                        entryPoint: deployForm.entryPoint.trim(),
+                        zipFile: deployFile as unknown as Blob,
+                        createDb: deployForm.createDb ? "true" : undefined,
+                        dbName: deployForm.createDb ? deployForm.dbName : undefined,
+                        dbUser: deployForm.createDb ? deployForm.dbUser : undefined,
+                        dbPassword: deployForm.createDb ? deployForm.dbPassword : undefined,
+                      },
+                    },
+                    {
+                      onSuccess: (data) => {
+                        setDeployResult(data as typeof deployResult);
+                        toast({ title: (data as any).success ? "Deployment complete" : "Deployment had errors", description: (data as any).message });
+                      },
+                      onError: (err) => {
+                        toast({ title: "Deploy failed", description: err.message, variant: "destructive" });
+                      },
+                    }
+                  );
+                }}
+                disabled={deployMutation.isPending || !deployFile || !deployForm.domain.trim()}
+                className="flex items-center gap-2 bg-primary text-primary-foreground px-5 py-2.5 rounded text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50"
+              >
+                {deployMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Rocket className="w-4 h-4" />}
+                {deployMutation.isPending ? "Deploying..." : "Deploy"}
+              </button>
+            </div>
+            {deployResult && (
+              <div className="space-y-2">
+                <div className={`flex items-center gap-2 text-sm font-medium ${deployResult.success ? "text-green-400" : "text-destructive"}`}>
+                  {deployResult.success ? <CheckCircle className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
+                  {deployResult.message}
+                </div>
+                <div className="rounded border border-border bg-card overflow-hidden">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-border text-muted-foreground text-xs">
+                        <th className="text-left px-4 py-2 font-medium">Step</th>
+                        <th className="text-left px-4 py-2 font-medium">Status</th>
+                        <th className="text-left px-4 py-2 font-medium">Details</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {deployResult.steps.map((s, i) => (
+                        <tr key={i} className="border-b border-border last:border-0">
+                          <td className="px-4 py-2 text-foreground">{s.step}</td>
+                          <td className="px-4 py-2">
+                            <span className={`inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full border ${
+                              s.status === "ok" ? "bg-green-500/15 text-green-400 border-green-500/30"
+                              : s.status === "error" ? "bg-red-500/15 text-red-400 border-red-500/30"
+                              : "bg-zinc-500/15 text-zinc-400 border-zinc-500/30"
+                            }`}>
+                              {s.status === "ok" ? <CheckCircle className="w-3 h-3" /> : s.status === "error" ? <XCircle className="w-3 h-3" /> : null}
+                              {s.status}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2 text-muted-foreground text-xs font-mono break-all">{s.message}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

@@ -8,6 +8,9 @@
 
 const DOMAIN_RE = /^[a-zA-Z0-9][a-zA-Z0-9\-.]*[a-zA-Z0-9]$|^[a-zA-Z0-9]$/;
 const USERNAME_RE = /^[\w\-]{1,64}$/;
+const DB_IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/;
+const ENTRY_RE = /^[\w\-]+\.(?:js|ts|mjs|cjs)$/;
+const PORT_RE = /^\d{1,5}$/;
 
 function assertDomain(domain: string): string {
   if (!DOMAIN_RE.test(domain)) throw new Error(`Invalid domain: ${domain}`);
@@ -17,6 +20,25 @@ function assertDomain(domain: string): string {
 function assertUsername(user: string): string {
   if (!USERNAME_RE.test(user)) throw new Error(`Invalid username: ${user}`);
   return user;
+}
+
+function assertDbIdent(v: string, label: string): string {
+  if (!DB_IDENT_RE.test(v)) throw new Error(`Invalid ${label}: ${v}`);
+  return v;
+}
+
+function assertPort(p: number): number {
+  if (!Number.isInteger(p) || p < 1 || p > 65535) throw new Error(`Invalid port: ${p}`);
+  return p;
+}
+
+function assertEntryPoint(e: string): string {
+  if (!ENTRY_RE.test(e)) throw new Error(`Invalid entry point: ${e}`);
+  return e;
+}
+
+function shellQuote(s: string): string {
+  return "'" + s.replace(/'/g, "'\\''") + "'";
 }
 
 export const ALLOWED = {
@@ -142,6 +164,85 @@ export const ALLOWED = {
     if (!p || !p.startsWith("/") || p.includes("'") || p.includes('"'))
       throw new Error("Path not suitable for realpath");
     return `realpath -e '${p}' 2>/dev/null || readlink -f '${p}' 2>/dev/null`;
+  },
+
+  // ── Deploy helpers ─────────────────────────────────────────────────────────
+  checkClpctl: () => "command -v clpctl >/dev/null 2>&1 && echo 'yes' || echo 'no'",
+
+  clpctlAddNodeSite: (domain: string, nodeVersion: number, port: number) => {
+    assertDomain(domain);
+    assertPort(port);
+    if (![16, 18, 20, 22].includes(nodeVersion)) throw new Error(`Invalid node version: ${nodeVersion}`);
+    return `clpctl site:add:nodejs --domainName=${domain} --nodejsVersion=${nodeVersion} --appPort=${port} 2>&1`;
+  },
+
+  clpctlGetSiteUser: (domain: string) => {
+    assertDomain(domain);
+    return `stat -c '%U' /home/*/htdocs/${domain} 2>/dev/null | head -1`;
+  },
+
+  clpctlDbAdd: (domain: string, dbName: string, dbUser: string, dbPassword: string) => {
+    assertDomain(domain);
+    assertDbIdent(dbName, "dbName");
+    assertDbIdent(dbUser, "dbUser");
+    return `clpctl db:add --domainName=${domain} --databaseName=${dbName} --databaseUserName=${dbUser} --databaseUserPassword=${shellQuote(dbPassword)} 2>&1`;
+  },
+
+  findSiteDir: (domain: string) => {
+    assertDomain(domain);
+    return `find /home -maxdepth 3 -type d -name ${shellQuote(domain)} -path '*/htdocs/*' 2>/dev/null | head -1`;
+  },
+
+  mkdirSiteDir: (user: string, domain: string) => {
+    assertUsername(user);
+    assertDomain(domain);
+    return `mkdir -p '/home/${user}/htdocs/${domain}' 2>&1`;
+  },
+
+  listZipEntries: (zipPath: string) => {
+    if (zipPath.includes("'")) throw new Error("Invalid path characters");
+    return `unzip -l '${zipPath}' 2>&1`;
+  },
+
+  extractZip: (zipPath: string, destDir: string) => {
+    if (zipPath.includes("'") || destDir.includes("'"))
+      throw new Error("Invalid path characters");
+    return `cd '${destDir}' && unzip -o '${zipPath}' 2>&1 && rm -f '${zipPath}'`;
+  },
+
+  npmInstallInDir: (dir: string, user: string) => {
+    assertUsername(user);
+    if (dir.includes("'")) throw new Error("Invalid directory path");
+    return `sudo -u ${user} bash -c "cd '${dir}' && export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; npm install --production 2>&1"`;
+  },
+
+  pm2StartSite: (user: string, dir: string, entryPoint: string, appName: string, port: number) => {
+    assertUsername(user);
+    assertEntryPoint(entryPoint);
+    assertUsername(appName);
+    assertPort(port);
+    if (dir.includes("'")) throw new Error("Invalid directory path");
+    return (
+      `sudo -u ${user} bash -c ` +
+      `"cd '${dir}' && export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; ` +
+      `PORT=${port} pm2 start ${entryPoint} --name ${appName} 2>&1 && pm2 save 2>&1"`
+    );
+  },
+
+  chownDir: (user: string, dir: string) => {
+    assertUsername(user);
+    if (dir.includes("'")) throw new Error("Invalid directory path");
+    return `chown -R ${user}:${user} '${dir}' 2>&1`;
+  },
+
+  createPostgresDb: (dbName: string, dbUser: string, dbPassword: string) => {
+    assertDbIdent(dbName, "dbName");
+    assertDbIdent(dbUser, "dbUser");
+    return (
+      `sudo -u postgres psql -c "CREATE USER ${dbUser} WITH PASSWORD ${shellQuote(dbPassword)};" 2>&1; ` +
+      `sudo -u postgres psql -c "CREATE DATABASE ${dbName} OWNER ${dbUser};" 2>&1; ` +
+      `sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE ${dbName} TO ${dbUser};" 2>&1`
+    );
   },
 
   // ── Test connection ────────────────────────────────────────────────────────

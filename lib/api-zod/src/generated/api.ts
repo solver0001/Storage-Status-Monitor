@@ -445,3 +445,41 @@ export const GetPm2LogsResponse = zod.object({
   lines: zod.string(),
   logPath: zod.string(),
 });
+
+/**
+ * @summary Deploy a Node.js application to the server
+ */
+export const DeploySiteParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const DeploySiteBody = zod.object({
+  domain: zod.string().describe("Domain name for the site"),
+  port: zod.number().describe("Application port (e.g. 3000)"),
+  entryPoint: zod
+    .string()
+    .describe("Entry point file (e.g. server.js, index.js)"),
+  zipFile: zod
+    .instanceof(File)
+    .describe("Zip archive of the Node.js application"),
+  createDb: zod
+    .string()
+    .optional()
+    .describe("Set to true to create a PostgreSQL database"),
+  dbName: zod.string().optional(),
+  dbUser: zod.string().optional(),
+  dbPassword: zod.string().optional(),
+});
+
+export const DeploySiteResponse = zod.object({
+  success: zod.boolean(),
+  steps: zod.array(
+    zod.object({
+      step: zod.string(),
+      status: zod.enum(["ok", "error", "skipped"]),
+      message: zod.string(),
+    }),
+  ),
+  siteUser: zod.string().optional(),
+  siteDir: zod.string().optional(),
+});
