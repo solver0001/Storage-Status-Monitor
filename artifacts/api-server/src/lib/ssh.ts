@@ -1,5 +1,6 @@
 import { Client } from "ssh2";
 import type { ConnectConfig, SFTPWrapper } from "ssh2";
+import { ALLOWED } from "./ssh-commands.js";
 
 export interface SshConnection {
   host: string;
@@ -103,7 +104,7 @@ export async function testConnection(
 ): Promise<{ success: boolean; message: string; latencyMs: number }> {
   const start = Date.now();
   try {
-    await runCommand(conn, "echo ok");
+    await runCommand(conn, ALLOWED.ping());
     return {
       success: true,
       message: "Connection successful",
@@ -138,17 +139,17 @@ export async function getDiskUsage(conn: SshConnection) {
 export async function getSystemInfo(conn: SshConnection) {
   const [hostnameOut, osOut, uptimeOut, cpuOut, memOut, loadOut] =
     await Promise.all([
-      runCommand(conn, "hostname"),
-      runCommand(conn, "lsb_release -d 2>/dev/null | cut -f2 || cat /etc/os-release | grep PRETTY_NAME | cut -d'\"' -f2"),
-      runCommand(conn, "uptime -p"),
-      runCommand(conn, "nproc"),
-      runCommand(conn, "free -m | grep Mem | awk '{print $2,$3,$4}'"),
-      runCommand(conn, "cat /proc/loadavg | awk '{print $1,$2,$3}'"),
+      runCommand(conn, ALLOWED.hostname()),
+      runCommand(conn, ALLOWED.osRelease()),
+      runCommand(conn, ALLOWED.uptime()),
+      runCommand(conn, ALLOWED.nproc()),
+      runCommand(conn, ALLOWED.memInfo()),
+      runCommand(conn, ALLOWED.loadAvg()),
     ]);
 
   const cpuPercOut = await runCommand(
     conn,
-    "top -bn1 | grep 'Cpu(s)' | awk '{print $2}' | cut -d'%' -f1",
+    ALLOWED.cpuPercent(),
   ).catch(() => "0");
 
   const memParts = memOut.trim().split(/\s+/);
@@ -166,10 +167,7 @@ export async function getSystemInfo(conn: SshConnection) {
 }
 
 export async function getSitesDisk(conn: SshConnection) {
-  const out = await runCommand(
-    conn,
-    "du -sb /home/*/htdocs/* 2>/dev/null | sort -rn | head -30",
-  );
+  const out = await runCommand(conn, ALLOWED.diskSitesUsage());
   return out
     .trim()
     .split("\n")
@@ -492,12 +490,7 @@ function formatBytes(bytes: number): string {
 
 // ─── SFTP helpers ────────────────────────────────────────────────────────────
 
-const ALLOWED_PATH_PREFIXES = [
-  "/home",
-  "/etc",
-  "/var/log",
-  "/var/www",
-];
+const ALLOWED_PATH_PREFIXES = ["/home", "/etc"];
 
 export const SFTP_ROOT_DIRS = ALLOWED_PATH_PREFIXES;
 
@@ -641,10 +634,7 @@ export interface NginxSiteInfo {
 export async function getNginxSites(
   conn: SshConnection,
 ): Promise<NginxSiteInfo[]> {
-  const out = await runCommand(
-    conn,
-    "ls /etc/nginx/sites-enabled/ 2>/dev/null; echo '==='; ls /etc/nginx/sites-available/ 2>/dev/null",
-  ).catch(() => "===");
+  const out = await runCommand(conn, ALLOWED.nginxListEnabled()).catch(() => "===");
 
   const sep = out.indexOf("===");
   const enabledPart = sep >= 0 ? out.slice(0, sep) : out;
@@ -670,21 +660,15 @@ export async function getNginxSites(
   const domains = [...domainMap.keys()];
   let cloudPanelSet = new Set<string>();
   if (domains.length > 0) {
-    const clpctlOut = await runCommand(
-      conn,
-      "command -v clpctl >/dev/null 2>&1 && clpctl site:list --format=text 2>/dev/null || echo ''",
-    ).catch(() => "");
+    const clpctlOut = await runCommand(conn, ALLOWED.nginxCloudPanelCheck()).catch(() => "");
     if (clpctlOut.trim()) {
       for (const domain of domains) {
         if (clpctlOut.includes(domain)) cloudPanelSet.add(domain);
       }
     } else {
-      const checks = domains
-        .filter((d) => DOMAIN_RE.test(d))
-        .map((d) => `test -d /home/${d}/htdocs && echo "${d}"`)
-        .join("; ");
-      if (checks) {
-        const checkOut = await runCommand(conn, `(${checks}) 2>/dev/null`).catch(() => "");
+      const validDomains = domains.filter((d) => DOMAIN_RE.test(d));
+      if (validDomains.length > 0) {
+        const checkOut = await runCommand(conn, ALLOWED.nginxDirCheck(validDomains)).catch(() => "");
         cloudPanelSet = new Set(checkOut.trim().split("\n").filter(Boolean));
       }
     }
@@ -710,17 +694,7 @@ export async function getNginxSiteConfig(
 ): Promise<{ domain: string; configPath: string; content: string }> {
   if (!DOMAIN_RE.test(domain)) throw new Error("Invalid domain");
 
-  const checkOut = await runCommand(
-    conn,
-    [
-      `/etc/nginx/sites-enabled/${domain}.conf`,
-      `/etc/nginx/sites-enabled/${domain}`,
-      `/etc/nginx/sites-available/${domain}.conf`,
-      `/etc/nginx/sites-available/${domain}`,
-    ]
-      .map((p) => `([ -f "${p}" ] || [ -L "${p}" ]) && echo "${p}"`)
-      .join("; "),
-  ).catch(() => "");
+  const checkOut = await runCommand(conn, ALLOWED.nginxFindConfig(domain)).catch(() => "");
 
   const configPath = checkOut.trim().split("\n").filter(Boolean)[0] || "";
   if (!configPath) throw new Error(`No nginx config found for domain: ${domain}`);
@@ -733,10 +707,7 @@ export async function getNginxSiteConfig(
 export async function reloadNginx(
   conn: SshConnection,
 ): Promise<{ success: boolean; output: string }> {
-  const { stdout, stderr, code } = await runCommandWithExitCode(
-    conn,
-    "nginx -t 2>&1 && systemctl reload nginx 2>&1",
-  );
+  const { stdout, stderr, code } = await runCommandWithExitCode(conn, ALLOWED.nginxReload());
   return { success: code === 0, output: (stdout + stderr).trim() };
 }
 
@@ -784,41 +755,48 @@ function parseCronLines(
 
 export async function getCronJobs(conn: SshConnection): Promise<CronEntry[]> {
   const entries: CronEntry[] = [];
+  const out = await runCommand(conn, ALLOWED.cronAll()).catch(() => "");
 
-  const [usersOut, rootCron, cronDOut] = await Promise.all([
-    runCommand(conn, "ls /home/ 2>/dev/null").catch(() => ""),
-    runCommand(conn, "crontab -l 2>/dev/null || echo ''").catch(() => ""),
-    runCommand(
-      conn,
-      "for f in /etc/cron.d/*; do [ -f \"$f\" ] && echo \"=FILE:$f=\" && cat \"$f\"; done 2>/dev/null",
-    ).catch(() => ""),
-  ]);
+  const rootIdx = out.indexOf("=ROOT=");
+  const cronDIdx = out.indexOf("=CROND=");
+  const usersIdx = out.indexOf("=USERS=");
 
-  parseCronLines(rootCron, "root", "crontab", false).forEach((e) =>
+  const rootSection =
+    rootIdx >= 0 && cronDIdx >= 0
+      ? out.slice(rootIdx + 7, cronDIdx)
+      : rootIdx >= 0
+        ? out.slice(rootIdx + 7, usersIdx >= 0 ? usersIdx : undefined)
+        : "";
+
+  parseCronLines(rootSection, "root", "crontab", false).forEach((e) =>
     entries.push(e),
   );
 
-  const users = usersOut
-    .trim()
-    .split("\n")
-    .filter((u) => u && /^[\w\-]+$/.test(u));
-  for (const user of users) {
-    const userCron = await runCommand(
-      conn,
-      `crontab -l -u ${user} 2>/dev/null || echo ''`,
-    ).catch(() => "");
-    parseCronLines(userCron, user, "crontab", false).forEach((e) =>
-      entries.push(e),
-    );
-  }
+  const cronDSection =
+    cronDIdx >= 0
+      ? out.slice(cronDIdx + 8, usersIdx >= 0 ? usersIdx : undefined)
+      : "";
 
-  const blocks = cronDOut.split(/^=FILE:/m).filter(Boolean);
+  const blocks = cronDSection.split(/^=FILE:/m).filter(Boolean);
   for (const block of blocks) {
     const eqIdx = block.indexOf("=");
     if (eqIdx < 0) continue;
     const sourceFile = block.slice(0, eqIdx).trim();
     const content = block.slice(eqIdx + 1);
     parseCronLines(content, "*", sourceFile, true).forEach((e) =>
+      entries.push(e),
+    );
+  }
+
+  const usersSection = usersIdx >= 0 ? out.slice(usersIdx + 8) : "";
+  const userBlocks = usersSection.split(/^=USER:/m).filter(Boolean);
+  for (const block of userBlocks) {
+    const eqIdx = block.indexOf("=");
+    if (eqIdx < 0) continue;
+    const user = block.slice(0, eqIdx).trim();
+    if (!/^[\w\-]+$/.test(user)) continue;
+    const content = block.slice(eqIdx + 1);
+    parseCronLines(content, user, "crontab", false).forEach((e) =>
       entries.push(e),
     );
   }
@@ -837,10 +815,7 @@ export interface UfwRule {
 }
 
 export async function getUfwRules(conn: SshConnection): Promise<UfwRule[]> {
-  const out = await runCommand(
-    conn,
-    "ufw status numbered 2>/dev/null || echo inactive",
-  ).catch(() => "inactive");
+  const out = await runCommand(conn, ALLOWED.ufwStatus()).catch(() => "inactive");
   const rules: UfwRule[] = [];
   for (const line of out.split("\n")) {
     const m = line.match(

@@ -430,8 +430,9 @@ router.get("/servers/:id/files", async (req, res) => {
           name: dir.slice(1),
           path: dir,
           type: "dir" as const,
+          size: 0,
           sizeHuman: "",
-          modified: null,
+          modified: "",
         })),
       };
       res.json(virtualRoot);
