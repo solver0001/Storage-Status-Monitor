@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useParams, Link } from "wouter";
+import SshTerminal from "@/components/Terminal";
 import {
   useGetServer,
   useGetServerSystem,
@@ -44,6 +45,7 @@ import {
   ChevronDown,
   ChevronUp,
   AlertTriangle,
+  SquareTerminal,
 } from "lucide-react";
 
 function DiskBar({ percent }: { percent: number }) {
@@ -86,7 +88,7 @@ function StatCard({
   );
 }
 
-type Tab = "overview" | "sites" | "logs" | "processes" | "pm2" | "cleanup";
+type Tab = "overview" | "sites" | "logs" | "processes" | "pm2" | "terminal" | "cleanup";
 
 function Pm2StatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
@@ -280,6 +282,7 @@ export default function ServerDetail() {
     { id: "logs", label: "Logs", icon: FileText },
     { id: "processes", label: "Processes", icon: Terminal },
     { id: "pm2", label: "PM2", icon: Play },
+    { id: "terminal", label: "Terminal", icon: SquareTerminal },
     { id: "cleanup", label: "Cleanup", icon: Trash2 },
   ];
 
@@ -726,6 +729,12 @@ export default function ServerDetail() {
                 })}
               </div>
             )}
+          </div>
+        )}
+
+        {tab === "terminal" && (
+          <div className="flex flex-col" style={{ height: "calc(100vh - 160px)" }}>
+            <SshTerminal serverId={id!} active={tab === "terminal"} />
           </div>
         )}
 
