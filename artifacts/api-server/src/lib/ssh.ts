@@ -1,5 +1,5 @@
 import { Client } from "ssh2";
-import type { ConnectConfig } from "ssh2";
+import type { ConnectConfig, SFTPWrapper } from "ssh2";
 
 export interface SshConnection {
   host: string;
@@ -488,4 +488,360 @@ function formatBytes(bytes: number): string {
   const sizes = ["B", "KB", "MB", "GB", "TB"];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
+}
+
+// ─── SFTP helpers ────────────────────────────────────────────────────────────
+
+const ALLOWED_PATH_PREFIXES = [
+  "/home",
+  "/etc",
+  "/var/log",
+  "/var/www",
+  "/opt",
+  "/srv",
+  "/tmp",
+  "/usr/local",
+  "/root",
+];
+
+export function validateSftpPath(p: string): void {
+  if (!p.startsWith("/")) throw new Error("Path must be absolute");
+  const normalized = p.replace(/\/+/g, "/").replace(/\/$/, "");
+  const parts = normalized.split("/");
+  if (parts.includes("..")) throw new Error("Path traversal not allowed");
+  const allowed = ALLOWED_PATH_PREFIXES.some(
+    (prefix) => normalized === prefix || normalized.startsWith(prefix + "/"),
+  );
+  if (!allowed) throw new Error(`Path not in allowed directories: ${p}`);
+}
+
+function withSftp<T>(
+  conn: SshConnection,
+  fn: (sftp: SFTPWrapper) => Promise<T>,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const client = new Client();
+    client.on("ready", () => {
+      client.sftp((err, sftp) => {
+        if (err) {
+          client.end();
+          return reject(err);
+        }
+        fn(sftp)
+          .then((result) => {
+            client.end();
+            resolve(result);
+          })
+          .catch((e) => {
+            client.end();
+            reject(e);
+          });
+      });
+    });
+    client.on("error", reject);
+    client.connect(buildConnectConfig(conn));
+  });
+}
+
+export interface DirectoryEntry {
+  name: string;
+  path: string;
+  type: "file" | "dir" | "link";
+  size: number;
+  sizeHuman: string;
+  modified: string;
+}
+
+export async function listDirectory(
+  conn: SshConnection,
+  path: string,
+): Promise<{ path: string; entries: DirectoryEntry[] }> {
+  validateSftpPath(path);
+  const normalized = path.replace(/\/+/g, "/").replace(/(.)\/$/, "$1") || "/";
+
+  return withSftp(conn, (sftp) => {
+    return new Promise((resolve, reject) => {
+      sftp.readdir(normalized, (err, list) => {
+        if (err) return reject(err);
+        const entries: DirectoryEntry[] = (list || []).map((entry) => {
+          const mode = entry.attrs.mode ?? 0;
+          const ifmt = mode & 0o170000;
+          const isDir = ifmt === 0o040000;
+          const isLink = ifmt === 0o120000;
+          return {
+            name: entry.filename,
+            path: `${normalized.replace(/\/$/, "")}/${entry.filename}`,
+            type: isLink ? ("link" as const) : isDir ? ("dir" as const) : ("file" as const),
+            size: entry.attrs.size ?? 0,
+            sizeHuman: formatBytes(entry.attrs.size ?? 0),
+            modified: entry.attrs.mtime
+              ? new Date((entry.attrs.mtime as number) * 1000).toISOString()
+              : "",
+          };
+        });
+        entries.sort((a, b) => {
+          if (a.type !== b.type) {
+            if (a.type === "dir") return -1;
+            if (b.type === "dir") return 1;
+          }
+          return a.name.localeCompare(b.name);
+        });
+        resolve({ path: normalized, entries });
+      });
+    });
+  });
+}
+
+const MAX_FILE_READ = 512 * 1024;
+
+export async function readSftpFile(
+  conn: SshConnection,
+  path: string,
+): Promise<{ path: string; content: string; truncated: boolean }> {
+  validateSftpPath(path);
+
+  return withSftp(conn, (sftp) => {
+    return new Promise((resolve, reject) => {
+      sftp.stat(path, (statErr, attrs) => {
+        const fileSize = statErr ? 0 : (attrs.size ?? 0);
+        const truncated = fileSize > MAX_FILE_READ;
+        const streamOpts = truncated ? { start: 0, end: MAX_FILE_READ - 1 } : {};
+        const stream = sftp.createReadStream(path, streamOpts);
+        const chunks: Buffer[] = [];
+
+        stream.on("data", (chunk: Buffer) => {
+          chunks.push(chunk);
+        });
+        stream.on("close", () => {
+          resolve({
+            path,
+            content: Buffer.concat(chunks).toString("utf8"),
+            truncated,
+          });
+        });
+        stream.on("error", reject);
+      });
+    });
+  });
+}
+
+// ─── Nginx helpers ───────────────────────────────────────────────────────────
+
+const DOMAIN_RE = /^[a-zA-Z0-9][a-zA-Z0-9\-\.]*[a-zA-Z0-9]$|^[a-zA-Z0-9]$/;
+
+export interface NginxSiteInfo {
+  domain: string;
+  enabled: boolean;
+  configPath: string;
+  hasCloudPanel: boolean;
+}
+
+export async function getNginxSites(
+  conn: SshConnection,
+): Promise<NginxSiteInfo[]> {
+  const out = await runCommand(
+    conn,
+    "ls /etc/nginx/sites-enabled/ 2>/dev/null; echo '==='; ls /etc/nginx/sites-available/ 2>/dev/null",
+  ).catch(() => "===");
+
+  const sep = out.indexOf("===");
+  const enabledPart = sep >= 0 ? out.slice(0, sep) : out;
+  const availablePart = sep >= 0 ? out.slice(sep + 4) : "";
+
+  const enabledFiles = new Set(enabledPart.trim().split("\n").filter(Boolean));
+  const availableFiles = new Set(availablePart.trim().split("\n").filter(Boolean));
+
+  const domainMap = new Map<string, { filename: string; enabled: boolean }>();
+  for (const f of enabledFiles) {
+    if (f === "default" || f === "." || f === "..") continue;
+    const domain = f.replace(/\.conf$/, "");
+    if (DOMAIN_RE.test(domain)) domainMap.set(domain, { filename: f, enabled: true });
+  }
+  for (const f of availableFiles) {
+    if (f === "default" || f === "." || f === "..") continue;
+    const domain = f.replace(/\.conf$/, "");
+    if (DOMAIN_RE.test(domain) && !domainMap.has(domain)) {
+      domainMap.set(domain, { filename: f, enabled: false });
+    }
+  }
+
+  const domains = [...domainMap.keys()];
+  let cloudPanelSet = new Set<string>();
+  if (domains.length > 0) {
+    const checks = domains
+      .map((d) => `test -d /home/${d}/htdocs && echo "${d}"`)
+      .join("; ");
+    const checkOut = await runCommand(conn, `(${checks}) 2>/dev/null`).catch(() => "");
+    cloudPanelSet = new Set(checkOut.trim().split("\n").filter(Boolean));
+  }
+
+  return domains
+    .map((domain) => {
+      const { filename, enabled } = domainMap.get(domain)!;
+      const dir = enabled ? "sites-enabled" : "sites-available";
+      return {
+        domain,
+        enabled,
+        configPath: `/etc/nginx/${dir}/${filename}`,
+        hasCloudPanel: cloudPanelSet.has(domain),
+      };
+    })
+    .sort((a, b) => a.domain.localeCompare(b.domain));
+}
+
+export async function getNginxSiteConfig(
+  conn: SshConnection,
+  domain: string,
+): Promise<{ domain: string; configPath: string; content: string }> {
+  if (!DOMAIN_RE.test(domain)) throw new Error("Invalid domain");
+
+  const checkOut = await runCommand(
+    conn,
+    [
+      `/etc/nginx/sites-enabled/${domain}.conf`,
+      `/etc/nginx/sites-enabled/${domain}`,
+      `/etc/nginx/sites-available/${domain}.conf`,
+      `/etc/nginx/sites-available/${domain}`,
+    ]
+      .map((p) => `([ -f "${p}" ] || [ -L "${p}" ]) && echo "${p}"`)
+      .join("; "),
+  ).catch(() => "");
+
+  const configPath = checkOut.trim().split("\n").filter(Boolean)[0] || "";
+  if (!configPath) throw new Error(`No nginx config found for domain: ${domain}`);
+  if (!configPath.startsWith("/etc/nginx/")) throw new Error("Invalid config path");
+
+  const { content } = await readSftpFile(conn, configPath);
+  return { domain, configPath, content };
+}
+
+export async function reloadNginx(
+  conn: SshConnection,
+): Promise<{ success: boolean; output: string }> {
+  const { stdout, stderr, code } = await runCommandWithExitCode(
+    conn,
+    "nginx -t 2>&1 && systemctl reload nginx 2>&1",
+  );
+  return { success: code === 0, output: (stdout + stderr).trim() };
+}
+
+// ─── Cron helpers ────────────────────────────────────────────────────────────
+
+export interface CronEntry {
+  user: string;
+  schedule: string;
+  command: string;
+  source: string;
+}
+
+function parseCronLines(
+  text: string,
+  defaultUser: string,
+  source: string,
+  hasSysUserField: boolean,
+): CronEntry[] {
+  return text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#") && !l.startsWith("MAILTO") && !l.startsWith("PATH") && !l.startsWith("SHELL") && !l.startsWith("HOME") && !l.startsWith("@"))
+    .map((line) => {
+      const parts = line.split(/\s+/);
+      if (hasSysUserField) {
+        if (parts.length < 7) return null;
+        return {
+          user: parts[5] || defaultUser,
+          schedule: parts.slice(0, 5).join(" "),
+          command: parts.slice(6).join(" "),
+          source,
+        };
+      } else {
+        if (parts.length < 6) return null;
+        return {
+          user: defaultUser,
+          schedule: parts.slice(0, 5).join(" "),
+          command: parts.slice(5).join(" "),
+          source,
+        };
+      }
+    })
+    .filter((e): e is CronEntry => e !== null && e.command.length > 0);
+}
+
+export async function getCronJobs(conn: SshConnection): Promise<CronEntry[]> {
+  const entries: CronEntry[] = [];
+
+  const [usersOut, rootCron, cronDOut] = await Promise.all([
+    runCommand(conn, "ls /home/ 2>/dev/null").catch(() => ""),
+    runCommand(conn, "crontab -l 2>/dev/null || echo ''").catch(() => ""),
+    runCommand(
+      conn,
+      "for f in /etc/cron.d/*; do [ -f \"$f\" ] && echo \"=FILE:$f=\" && cat \"$f\"; done 2>/dev/null",
+    ).catch(() => ""),
+  ]);
+
+  parseCronLines(rootCron, "root", "crontab", false).forEach((e) =>
+    entries.push(e),
+  );
+
+  const users = usersOut
+    .trim()
+    .split("\n")
+    .filter((u) => u && /^[\w\-]+$/.test(u));
+  for (const user of users) {
+    const userCron = await runCommand(
+      conn,
+      `crontab -l -u ${user} 2>/dev/null || echo ''`,
+    ).catch(() => "");
+    parseCronLines(userCron, user, "crontab", false).forEach((e) =>
+      entries.push(e),
+    );
+  }
+
+  const blocks = cronDOut.split(/^=FILE:/m).filter(Boolean);
+  for (const block of blocks) {
+    const eqIdx = block.indexOf("=");
+    if (eqIdx < 0) continue;
+    const sourceFile = block.slice(0, eqIdx).trim();
+    const content = block.slice(eqIdx + 1);
+    parseCronLines(content, "*", sourceFile, true).forEach((e) =>
+      entries.push(e),
+    );
+  }
+
+  return entries;
+}
+
+// ─── UFW helpers ─────────────────────────────────────────────────────────────
+
+export interface UfwRule {
+  num: number;
+  to: string;
+  action: string;
+  from: string;
+  proto: string;
+}
+
+export async function getUfwRules(conn: SshConnection): Promise<UfwRule[]> {
+  const out = await runCommand(
+    conn,
+    "ufw status numbered 2>/dev/null || echo inactive",
+  ).catch(() => "inactive");
+  const rules: UfwRule[] = [];
+  for (const line of out.split("\n")) {
+    const m = line.match(
+      /^\[\s*(\d+)\]\s+(\S+)\s+(ALLOW|DENY|REJECT|LIMIT)(?:\s+(IN|OUT|FWD))?\s+(.*?)$/i,
+    );
+    if (m) {
+      const [, num, to, action, direction, from] = m;
+      const proto = to.includes("/") ? to.split("/")[1]! : "any";
+      rules.push({
+        num: parseInt(num),
+        to: to.trim(),
+        action: (action + (direction ? ` ${direction}` : "")).trim(),
+        from: from.trim() || "Anywhere",
+        proto,
+      });
+    }
+  }
+  return rules;
 }

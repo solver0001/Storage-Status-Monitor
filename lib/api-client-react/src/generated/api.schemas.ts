@@ -131,6 +131,76 @@ export interface Pm2Logs {
   logPath: string;
 }
 
+export type DirectoryEntryType =
+  (typeof DirectoryEntryType)[keyof typeof DirectoryEntryType];
+
+export const DirectoryEntryType = {
+  file: "file",
+  dir: "dir",
+  link: "link",
+} as const;
+
+export interface DirectoryEntry {
+  name: string;
+  path: string;
+  type: DirectoryEntryType;
+  size: number;
+  sizeHuman: string;
+  modified: string;
+}
+
+export interface DirectoryListing {
+  path: string;
+  entries: DirectoryEntry[];
+}
+
+export interface FileContent {
+  path: string;
+  content: string;
+  truncated: boolean;
+}
+
+export interface NginxSite {
+  domain: string;
+  enabled: boolean;
+  configPath: string;
+  hasCloudPanel: boolean;
+}
+
+export interface NginxSiteConfig {
+  domain: string;
+  configPath: string;
+  content: string;
+}
+
+export interface NginxReloadResult {
+  success: boolean;
+  output: string;
+}
+
+export interface CronEntry {
+  user: string;
+  schedule: string;
+  command: string;
+  source: string;
+}
+
+export interface UfwRule {
+  num: number;
+  to: string;
+  action: string;
+  from: string;
+  proto: string;
+}
+
+export type ListFilesParams = {
+  path: string;
+};
+
+export type GetFileContentParams = {
+  path: string;
+};
+
 export type GetPm2LogsParams = {
   type?: GetPm2LogsType;
   owner: string;

@@ -19,6 +19,13 @@ import {
   usePm2Flush,
   usePm2Delete,
   useGetPm2Logs,
+  useListFiles,
+  useGetFileContent,
+  useGetNginxSites,
+  useGetNginxSiteConfig,
+  useReloadNginx,
+  useGetCronJobs,
+  useGetUfwRules,
   type Pm2Process,
 } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
@@ -46,6 +53,13 @@ import {
   ChevronUp,
   AlertTriangle,
   SquareTerminal,
+  Folder,
+  File,
+  ChevronRight,
+  X,
+  Shield,
+  Link2,
+  CalendarClock,
 } from "lucide-react";
 
 function DiskBar({ percent }: { percent: number }) {
@@ -88,7 +102,7 @@ function StatCard({
   );
 }
 
-type Tab = "overview" | "sites" | "logs" | "processes" | "pm2" | "terminal" | "cleanup";
+type Tab = "overview" | "sites" | "logs" | "processes" | "pm2" | "files" | "nginx" | "terminal" | "cleanup";
 
 function Pm2StatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
@@ -177,6 +191,9 @@ export default function ServerDetail() {
   const [tab, setTab] = useState<Tab>("overview");
   const { toast } = useToast();
   const [expandedPm2, setExpandedPm2] = useState<string | null>(null);
+  const [filePath, setFilePath] = useState("/home");
+  const [viewingFile, setViewingFile] = useState<string | null>(null);
+  const [selectedNginxDomain, setSelectedNginxDomain] = useState<string | null>(null);
 
   const { data: server, isLoading: loadingServer } = useGetServer(id!, {
     query: { enabled: !!id },
@@ -200,6 +217,30 @@ export default function ServerDetail() {
   const { data: pm2List, isLoading: loadingPm2, refetch: refetchPm2 } = useGetServerPm2(id!, {
     query: { enabled: !!id && tab === "pm2" },
   });
+
+  const { data: fileList, isLoading: loadingFiles, error: fileListError } = useListFiles(
+    id!,
+    { path: filePath },
+    { query: { enabled: !!id && tab === "files" } },
+  );
+  const { data: fileContent, isLoading: loadingFile, error: fileError } = useGetFileContent(
+    id!,
+    { path: viewingFile! },
+    { query: { enabled: !!id && !!viewingFile } },
+  );
+  const { data: nginxSites, isLoading: loadingNginxSites, refetch: refetchNginxSites } = useGetNginxSites(id!, {
+    query: { enabled: !!id && tab === "nginx" },
+  });
+  const { data: nginxConfig, isLoading: loadingNginxConfig } = useGetNginxSiteConfig(id!, selectedNginxDomain!, {
+    query: { enabled: !!id && !!selectedNginxDomain },
+  });
+  const { data: cronJobs, isLoading: loadingCron } = useGetCronJobs(id!, {
+    query: { enabled: !!id && tab === "processes" },
+  });
+  const { data: ufwRules, isLoading: loadingUfw } = useGetUfwRules(id!, {
+    query: { enabled: !!id && tab === "overview" },
+  });
+  const reloadNginxMutation = useReloadNginx();
 
   const testConnection = useTestServerConnection();
   const cleanupLogs = useCleanupLogs();
@@ -263,6 +304,21 @@ export default function ServerDetail() {
     }
   };
 
+  const handleNginxReload = async () => {
+    if (!window.confirm("Run nginx -t and reload nginx? This will briefly interrupt active connections.")) return;
+    try {
+      const result = await reloadNginxMutation.mutateAsync({ id: id! });
+      toast({
+        title: result.success ? "Nginx reloaded" : "Nginx reload failed",
+        description: result.output.slice(0, 200) || (result.success ? "Config OK, nginx reloaded." : "Check nginx config."),
+        variant: result.success ? "default" : "destructive",
+      });
+      refetchNginxSites();
+    } catch {
+      toast({ title: "Nginx reload failed", variant: "destructive" });
+    }
+  };
+
   const handleCleanup = async (type: "logs" | "apt" | "npm") => {
     const mutate =
       type === "logs" ? cleanupLogs : type === "apt" ? cleanupApt : cleanupNpm;
@@ -279,6 +335,8 @@ export default function ServerDetail() {
   const tabs: { id: Tab; label: string; icon: React.ElementType }[] = [
     { id: "overview", label: "Overview", icon: Activity },
     { id: "sites", label: "Sites", icon: Globe },
+    { id: "files", label: "Files", icon: Folder },
+    { id: "nginx", label: "Nginx", icon: Link2 },
     { id: "logs", label: "Logs", icon: FileText },
     { id: "processes", label: "Processes", icon: Terminal },
     { id: "pm2", label: "PM2", icon: Play },
@@ -456,6 +514,45 @@ export default function ServerDetail() {
                 </dl>
               </div>
             )}
+
+            <div className="rounded border border-border bg-card overflow-hidden">
+              <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
+                <Shield className="w-3.5 h-3.5 text-muted-foreground" />
+                <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">UFW Firewall Rules</h3>
+              </div>
+              {loadingUfw && (
+                <div className="p-4 text-center text-muted-foreground text-xs">Loading firewall rules...</div>
+              )}
+              {!loadingUfw && (!ufwRules || ufwRules.length === 0) && (
+                <div className="p-4 text-center text-muted-foreground text-xs">No UFW rules found or UFW is inactive.</div>
+              )}
+              {ufwRules && ufwRules.length > 0 && (
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border">
+                      <th className="text-left px-4 py-2 font-medium text-muted-foreground">#</th>
+                      <th className="text-left px-4 py-2 font-medium text-muted-foreground">To</th>
+                      <th className="text-left px-4 py-2 font-medium text-muted-foreground">Action</th>
+                      <th className="text-left px-4 py-2 font-medium text-muted-foreground">From</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ufwRules.map((rule) => (
+                      <tr key={rule.num} className="border-b border-border last:border-0">
+                        <td className="px-4 py-2 font-mono text-muted-foreground">{rule.num}</td>
+                        <td className="px-4 py-2 font-mono text-foreground">{rule.to}</td>
+                        <td className="px-4 py-2 font-mono">
+                          <span className={`${rule.action.includes("ALLOW") ? "text-green-400" : "text-destructive"}`}>
+                            {rule.action}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2 font-mono text-muted-foreground">{rule.from}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           </div>
         )}
 
@@ -547,50 +644,87 @@ export default function ServerDetail() {
         )}
 
         {tab === "processes" && (
-          <div>
-            <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-4">
-              Top processes by CPU
-            </h2>
-            {loadingProcesses && (
-              <div className="space-y-2">
-                {[1, 2, 3].map((i) => (
-                  <div key={i} className="h-12 rounded border border-border bg-card animate-pulse" />
-                ))}
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider mb-4">
+                Top processes by CPU
+              </h2>
+              {loadingProcesses && (
+                <div className="space-y-2">
+                  {[1, 2, 3].map((i) => (
+                    <div key={i} className="h-12 rounded border border-border bg-card animate-pulse" />
+                  ))}
+                </div>
+              )}
+              {processes && processes.length === 0 && (
+                <div className="text-center py-12 text-muted-foreground text-sm">No processes found</div>
+              )}
+              {processes && processes.length > 0 && (
+                <div className="rounded border border-border bg-card overflow-hidden">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-border">
+                        <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">PID</th>
+                        <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">User</th>
+                        <th className="text-right px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">CPU%</th>
+                        <th className="text-right px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">MEM%</th>
+                        <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">Command</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {processes.map((proc, i) => (
+                        <tr key={i} className="border-b border-border last:border-0">
+                          <td className="px-4 py-2 font-mono text-muted-foreground text-xs">{proc.pid}</td>
+                          <td className="px-4 py-2 font-mono text-xs">{proc.user}</td>
+                          <td className="px-4 py-2 font-mono text-right text-xs">
+                            <span className={proc.cpu > 50 ? "text-destructive" : proc.cpu > 20 ? "text-yellow-500" : "text-foreground"}>
+                              {proc.cpu.toFixed(1)}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2 font-mono text-right text-xs">{proc.memory.toFixed(1)}</td>
+                          <td className="px-4 py-2 font-mono text-xs text-muted-foreground truncate max-w-xs">{proc.command}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded border border-border bg-card overflow-hidden">
+              <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
+                <CalendarClock className="w-3.5 h-3.5 text-muted-foreground" />
+                <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Cron Jobs</h3>
               </div>
-            )}
-            {processes && processes.length === 0 && (
-              <div className="text-center py-12 text-muted-foreground text-sm">No processes found</div>
-            )}
-            {processes && processes.length > 0 && (
-              <div className="rounded border border-border bg-card overflow-hidden">
-                <table className="w-full text-sm">
+              {loadingCron && (
+                <div className="p-4 text-center text-muted-foreground text-xs">Loading cron jobs...</div>
+              )}
+              {!loadingCron && (!cronJobs || cronJobs.length === 0) && (
+                <div className="p-4 text-center text-muted-foreground text-xs">No cron jobs found.</div>
+              )}
+              {cronJobs && cronJobs.length > 0 && (
+                <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-border">
-                      <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">PID</th>
-                      <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">User</th>
-                      <th className="text-right px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">CPU%</th>
-                      <th className="text-right px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">MEM%</th>
-                      <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">Command</th>
+                      <th className="text-left px-4 py-2 font-medium text-muted-foreground">User</th>
+                      <th className="text-left px-4 py-2 font-medium text-muted-foreground">Schedule</th>
+                      <th className="text-left px-4 py-2 font-medium text-muted-foreground">Command</th>
+                      <th className="text-left px-4 py-2 font-medium text-muted-foreground hidden md:table-cell">Source</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {processes.map((proc, i) => (
+                    {cronJobs.map((job, i) => (
                       <tr key={i} className="border-b border-border last:border-0">
-                        <td className="px-4 py-2 font-mono text-muted-foreground text-xs">{proc.pid}</td>
-                        <td className="px-4 py-2 font-mono text-xs">{proc.user}</td>
-                        <td className="px-4 py-2 font-mono text-right text-xs">
-                          <span className={proc.cpu > 50 ? "text-destructive" : proc.cpu > 20 ? "text-yellow-500" : "text-foreground"}>
-                            {proc.cpu.toFixed(1)}
-                          </span>
-                        </td>
-                        <td className="px-4 py-2 font-mono text-right text-xs">{proc.memory.toFixed(1)}</td>
-                        <td className="px-4 py-2 font-mono text-xs text-muted-foreground truncate max-w-xs">{proc.command}</td>
+                        <td className="px-4 py-2 font-mono text-foreground">{job.user}</td>
+                        <td className="px-4 py-2 font-mono text-muted-foreground whitespace-nowrap">{job.schedule}</td>
+                        <td className="px-4 py-2 font-mono text-muted-foreground truncate max-w-xs">{job.command}</td>
+                        <td className="px-4 py-2 font-mono text-muted-foreground truncate max-w-[120px] hidden md:table-cell">{job.source.split("/").pop() || job.source}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
 
@@ -727,6 +861,263 @@ export default function ServerDetail() {
                     </div>
                   );
                 })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === "files" && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1 text-xs font-mono text-muted-foreground flex-wrap">
+                {filePath.split("/").filter(Boolean).length === 0 ? (
+                  <span className="text-foreground">/</span>
+                ) : (
+                  <>
+                    <button onClick={() => { setFilePath("/"); setViewingFile(null); }} className="hover:text-foreground transition-colors">/</button>
+                    {filePath.split("/").filter(Boolean).map((seg, i, arr) => {
+                      const path = "/" + arr.slice(0, i + 1).join("/");
+                      return (
+                        <span key={i} className="flex items-center gap-1">
+                          <ChevronRight className="w-3 h-3" />
+                          <button onClick={() => { setFilePath(path); setViewingFile(null); }} className={i === arr.length - 1 ? "text-foreground" : "hover:text-foreground transition-colors"}>
+                            {seg}
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </>
+                )}
+              </div>
+              {filePath !== "/" && (
+                <button
+                  onClick={() => { setFilePath(filePath.split("/").slice(0, -1).join("/") || "/"); setViewingFile(null); }}
+                  className="text-xs text-muted-foreground hover:text-foreground transition-colors border border-border px-2 py-1 rounded"
+                >
+                  ..
+                </button>
+              )}
+            </div>
+
+            {fileListError && (
+              <div className="rounded border border-destructive/30 bg-destructive/10 p-3 text-destructive text-xs font-mono">
+                {String(fileListError)}
+              </div>
+            )}
+
+            {loadingFiles && (
+              <div className="space-y-1">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <div key={i} className="h-9 rounded border border-border bg-card animate-pulse" />
+                ))}
+              </div>
+            )}
+
+            {fileList && (
+              <div className="rounded border border-border bg-card overflow-hidden">
+                {fileList.entries.length === 0 ? (
+                  <div className="p-6 text-center text-muted-foreground text-xs">Empty directory</div>
+                ) : (
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-border">
+                        <th className="text-left px-4 py-2 font-medium text-muted-foreground">Name</th>
+                        <th className="text-right px-4 py-2 font-medium text-muted-foreground hidden sm:table-cell">Size</th>
+                        <th className="text-right px-4 py-2 font-medium text-muted-foreground hidden md:table-cell">Modified</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {fileList.entries.map((entry) => (
+                        <tr
+                          key={entry.name}
+                          className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors cursor-pointer"
+                          onClick={() => {
+                            if (entry.type === "dir") {
+                              setFilePath(entry.path);
+                              setViewingFile(null);
+                            } else {
+                              setViewingFile(entry.path);
+                            }
+                          }}
+                        >
+                          <td className="px-4 py-2">
+                            <span className="flex items-center gap-2 font-mono">
+                              {entry.type === "dir" ? (
+                                <Folder className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                              ) : entry.type === "link" ? (
+                                <Link2 className="w-3.5 h-3.5 text-yellow-400 shrink-0" />
+                              ) : (
+                                <File className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                              )}
+                              <span className={entry.type === "dir" ? "text-foreground" : "text-muted-foreground"}>
+                                {entry.name}
+                              </span>
+                            </span>
+                          </td>
+                          <td className="px-4 py-2 font-mono text-right text-muted-foreground hidden sm:table-cell">
+                            {entry.type === "file" ? entry.sizeHuman : "—"}
+                          </td>
+                          <td className="px-4 py-2 font-mono text-right text-muted-foreground hidden md:table-cell">
+                            {entry.modified ? new Date(entry.modified).toLocaleDateString() : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            )}
+
+            {viewingFile && (
+              <div className="rounded border border-border bg-card overflow-hidden">
+                <div className="flex items-center justify-between px-4 py-2 border-b border-border">
+                  <span className="text-xs font-mono text-muted-foreground truncate">{viewingFile}</span>
+                  <button
+                    onClick={() => setViewingFile(null)}
+                    className="p-1 rounded hover:bg-muted transition-colors shrink-0 ml-2"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {fileError && (
+                  <div className="p-4 text-destructive text-xs font-mono">{String(fileError)}</div>
+                )}
+                {loadingFile && (
+                  <div className="p-4 text-center text-muted-foreground text-xs">Loading file...</div>
+                )}
+                {fileContent && (
+                  <>
+                    {fileContent.truncated && (
+                      <div className="px-4 py-2 text-xs text-yellow-400 bg-yellow-500/10 border-b border-yellow-500/20">
+                        File truncated — showing first 512KB
+                      </div>
+                    )}
+                    <pre className="p-4 text-xs font-mono text-muted-foreground overflow-auto max-h-[60vh] whitespace-pre-wrap break-all">
+                      {fileContent.content || "(empty file)"}
+                    </pre>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === "nginx" && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-medium text-muted-foreground uppercase tracking-wider">
+                Nginx Sites
+              </h2>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => refetchNginxSites()}
+                  className="flex items-center gap-2 border border-border bg-card text-xs px-3 py-1.5 rounded hover:border-primary/40 transition-colors"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Refresh
+                </button>
+                <button
+                  onClick={handleNginxReload}
+                  disabled={reloadNginxMutation.isPending}
+                  className="flex items-center gap-2 border border-border bg-card text-xs px-3 py-1.5 rounded hover:border-yellow-500/40 hover:text-yellow-400 transition-colors disabled:opacity-50"
+                >
+                  {reloadNginxMutation.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                  Reload Nginx
+                </button>
+              </div>
+            </div>
+
+            {loadingNginxSites && (
+              <div className="space-y-2">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="h-12 rounded border border-border bg-card animate-pulse" />
+                ))}
+              </div>
+            )}
+
+            {nginxSites && nginxSites.length === 0 && (
+              <div className="text-center py-12 text-muted-foreground text-sm">
+                No nginx sites found in /etc/nginx/sites-enabled/ or sites-available/
+              </div>
+            )}
+
+            {nginxSites && nginxSites.length > 0 && (
+              <div className="rounded border border-border bg-card overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-border">
+                      <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">Domain</th>
+                      <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">Status</th>
+                      <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider hidden md:table-cell">Config</th>
+                      <th className="text-left px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">CloudPanel</th>
+                      <th className="text-right px-4 py-3 text-xs font-medium text-muted-foreground uppercase tracking-wider">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {nginxSites.map((site) => (
+                      <tr key={site.domain} className="border-b border-border last:border-0">
+                        <td className="px-4 py-3 font-mono text-foreground text-sm">{site.domain}</td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded border text-xs font-mono font-semibold ${
+                            site.enabled
+                              ? "bg-green-500/15 text-green-400 border-green-500/30"
+                              : "bg-zinc-500/15 text-zinc-400 border-zinc-500/30"
+                          }`}>
+                            {site.enabled ? "enabled" : "disabled"}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-muted-foreground text-xs truncate max-w-[200px] hidden md:table-cell">
+                          {site.configPath.split("/").slice(-2).join("/")}
+                        </td>
+                        <td className="px-4 py-3 text-xs">
+                          {site.hasCloudPanel ? (
+                            <span className="text-blue-400 font-mono">yes</span>
+                          ) : (
+                            <span className="text-muted-foreground font-mono">no</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            onClick={() => setSelectedNginxDomain(
+                              selectedNginxDomain === site.domain ? null : site.domain
+                            )}
+                            className={`text-xs border px-3 py-1 rounded transition-colors ${
+                              selectedNginxDomain === site.domain
+                                ? "border-primary/40 text-primary bg-primary/10"
+                                : "border-border hover:border-primary/40 hover:text-primary"
+                            }`}
+                          >
+                            {selectedNginxDomain === site.domain ? "Hide config" : "View config"}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {selectedNginxDomain && (
+              <div className="rounded border border-border bg-card overflow-hidden">
+                <div className="flex items-center justify-between px-4 py-2 border-b border-border">
+                  <span className="text-xs font-mono text-muted-foreground">
+                    {nginxConfig?.configPath ?? `Loading config for ${selectedNginxDomain}...`}
+                  </span>
+                  <button
+                    onClick={() => setSelectedNginxDomain(null)}
+                    className="p-1 rounded hover:bg-muted transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {loadingNginxConfig && (
+                  <div className="p-4 text-center text-muted-foreground text-xs">Loading config...</div>
+                )}
+                {nginxConfig && (
+                  <pre className="p-4 text-xs font-mono text-muted-foreground overflow-auto max-h-[60vh] whitespace-pre-wrap">
+                    {nginxConfig.content || "(empty config)"}
+                  </pre>
+                )}
               </div>
             )}
           </div>

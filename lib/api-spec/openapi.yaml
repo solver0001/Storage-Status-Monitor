@@ -441,6 +441,160 @@ paths:
               schema:
                 $ref: "#/components/schemas/Pm2ActionResult"
 
+  /servers/{id}/files:
+    get:
+      operationId: listFiles
+      tags: [servers]
+      summary: List directory contents via SFTP
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Directory listing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DirectoryListing"
+
+  /servers/{id}/files/read:
+    get:
+      operationId: getFileContent
+      tags: [servers]
+      summary: Read a file via SFTP (capped at 512KB)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: path
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: File contents
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileContent"
+
+  /servers/{id}/nginx/sites:
+    get:
+      operationId: getNginxSites
+      tags: [servers]
+      summary: List nginx sites from sites-enabled and sites-available
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Nginx site list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/NginxSite"
+
+  /servers/{id}/nginx/sites/{domain}/config:
+    get:
+      operationId: getNginxSiteConfig
+      tags: [servers]
+      summary: Get nginx config file content for a domain
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: domain
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Nginx config file content
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NginxSiteConfig"
+
+  /servers/{id}/nginx/reload:
+    post:
+      operationId: reloadNginx
+      tags: [servers]
+      summary: Test nginx config and reload (nginx -t && systemctl reload nginx)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Reload result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NginxReloadResult"
+
+  /servers/{id}/cron:
+    get:
+      operationId: getCronJobs
+      tags: [servers]
+      summary: List cron jobs for all site users and /etc/cron.d
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Cron job list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CronEntry"
+
+  /servers/{id}/ufw:
+    get:
+      operationId: getUfwRules
+      tags: [servers]
+      summary: Get UFW firewall rules
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: UFW rules
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UfwRule"
+
   /servers/{id}/pm2/{processName}/logs:
     get:
       operationId: getPm2Logs
@@ -747,3 +901,133 @@ components:
       required:
         - lines
         - logPath
+
+    DirectoryEntry:
+      type: object
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+        type:
+          type: string
+          enum: [file, dir, link]
+        size:
+          type: integer
+        sizeHuman:
+          type: string
+        modified:
+          type: string
+      required:
+        - name
+        - path
+        - type
+        - size
+        - sizeHuman
+        - modified
+
+    DirectoryListing:
+      type: object
+      properties:
+        path:
+          type: string
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/DirectoryEntry"
+      required:
+        - path
+        - entries
+
+    FileContent:
+      type: object
+      properties:
+        path:
+          type: string
+        content:
+          type: string
+        truncated:
+          type: boolean
+      required:
+        - path
+        - content
+        - truncated
+
+    NginxSite:
+      type: object
+      properties:
+        domain:
+          type: string
+        enabled:
+          type: boolean
+        configPath:
+          type: string
+        hasCloudPanel:
+          type: boolean
+      required:
+        - domain
+        - enabled
+        - configPath
+        - hasCloudPanel
+
+    NginxSiteConfig:
+      type: object
+      properties:
+        domain:
+          type: string
+        configPath:
+          type: string
+        content:
+          type: string
+      required:
+        - domain
+        - configPath
+        - content
+
+    NginxReloadResult:
+      type: object
+      properties:
+        success:
+          type: boolean
+        output:
+          type: string
+      required:
+        - success
+        - output
+
+    CronEntry:
+      type: object
+      properties:
+        user:
+          type: string
+        schedule:
+          type: string
+        command:
+          type: string
+        source:
+          type: string
+      required:
+        - user
+        - schedule
+        - command
+        - source
+
+    UfwRule:
+      type: object
+      properties:
+        num:
+          type: integer
+        to:
+          type: string
+        action:
+          type: string
+        from:
+          type: string
+        proto:
+          type: string
+      required:
+        - num
+        - to
+        - action
+        - from
+        - proto

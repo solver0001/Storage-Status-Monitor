@@ -28,6 +28,15 @@ import {
   Pm2DeleteBody,
   GetPm2LogsParams,
   GetPm2LogsQueryParams,
+  ListFilesParams,
+  ListFilesQueryParams,
+  GetFileContentParams,
+  GetFileContentQueryParams,
+  GetNginxSitesParams,
+  GetNginxSiteConfigParams,
+  ReloadNginxParams,
+  GetCronJobsParams,
+  GetUfwRulesParams,
 } from "@workspace/api-zod";
 import {
   testConnection,
@@ -42,6 +51,13 @@ import {
   getPm2Processes,
   pm2Action,
   getPm2Logs,
+  listDirectory,
+  readSftpFile,
+  getNginxSites,
+  getNginxSiteConfig,
+  reloadNginx,
+  getCronJobs,
+  getUfwRules,
 } from "../lib/ssh.js";
 
 const router = Router();
@@ -396,6 +412,79 @@ router.get("/servers/:id/pm2/:processName/logs", async (req, res) => {
   if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
   const logs = await getPm2Logs(conn, owner, processName, type as "out" | "err");
   res.json(logs);
+});
+
+const DOMAIN_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9\-\.]*[a-zA-Z0-9]$|^[a-zA-Z0-9]$/;
+
+router.get("/servers/:id/files", async (req, res) => {
+  const { id } = ListFilesParams.parse(req.params);
+  const { path } = ListFilesQueryParams.parse(req.query);
+  const conn = await getServerConn(id);
+  if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
+  try {
+    const listing = await listDirectory(conn, path);
+    res.json(listing);
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+router.get("/servers/:id/files/read", async (req, res) => {
+  const { id } = GetFileContentParams.parse(req.params);
+  const { path } = GetFileContentQueryParams.parse(req.query);
+  const conn = await getServerConn(id);
+  if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
+  try {
+    const result = await readSftpFile(conn, path);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+router.get("/servers/:id/nginx/sites", async (req, res) => {
+  const { id } = GetNginxSitesParams.parse(req.params);
+  const conn = await getServerConn(id);
+  if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
+  const sites = await getNginxSites(conn);
+  res.json(sites);
+});
+
+router.get("/servers/:id/nginx/sites/:domain/config", async (req, res) => {
+  const { id, domain } = GetNginxSiteConfigParams.parse(req.params);
+  if (!DOMAIN_NAME_RE.test(domain)) { res.status(400).json({ error: "Invalid domain" }); return; }
+  const conn = await getServerConn(id);
+  if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
+  try {
+    const result = await getNginxSiteConfig(conn, domain);
+    res.json(result);
+  } catch (err) {
+    res.status(404).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+router.post("/servers/:id/nginx/reload", async (req, res) => {
+  const { id } = ReloadNginxParams.parse(req.params);
+  const conn = await getServerConn(id);
+  if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
+  const result = await reloadNginx(conn);
+  res.json(result);
+});
+
+router.get("/servers/:id/cron", async (req, res) => {
+  const { id } = GetCronJobsParams.parse(req.params);
+  const conn = await getServerConn(id);
+  if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
+  const entries = await getCronJobs(conn);
+  res.json(entries);
+});
+
+router.get("/servers/:id/ufw", async (req, res) => {
+  const { id } = GetUfwRulesParams.parse(req.params);
+  const conn = await getServerConn(id);
+  if (!conn) { res.status(404).json({ error: "Server not found" }); return; }
+  const rules = await getUfwRules(conn);
+  res.json(rules);
 });
 
 export default router;

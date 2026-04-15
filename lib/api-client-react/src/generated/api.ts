@@ -20,10 +20,18 @@ import type {
   CleanupResult,
   ConnectionTestResult,
   CreateServerBody,
+  CronEntry,
+  DirectoryListing,
   DiskUsage,
+  FileContent,
+  GetFileContentParams,
   GetPm2LogsParams,
   HealthStatus,
+  ListFilesParams,
   LogFile,
+  NginxReloadResult,
+  NginxSite,
+  NginxSiteConfig,
   Pm2ActionBody,
   Pm2ActionResult,
   Pm2Logs,
@@ -32,6 +40,7 @@ import type {
   Server,
   SiteDisk,
   SystemInfo,
+  UfwRule,
 } from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
@@ -1744,6 +1753,655 @@ export const usePm2Delete = <
 > => {
   return useMutation(getPm2DeleteMutationOptions(options));
 };
+
+/**
+ * @summary List directory contents via SFTP
+ */
+export const getListFilesUrl = (id: string, params: ListFilesParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/servers/${id}/files?${stringifiedParams}`
+    : `/api/servers/${id}/files`;
+};
+
+export const listFiles = async (
+  id: string,
+  params: ListFilesParams,
+  options?: RequestInit,
+): Promise<DirectoryListing> => {
+  return customFetch<DirectoryListing>(getListFilesUrl(id, params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListFilesQueryKey = (id: string, params?: ListFilesParams) => {
+  return [`/api/servers/${id}/files`, ...(params ? [params] : [])] as const;
+};
+
+export const getListFilesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listFiles>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  params: ListFilesParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listFiles>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListFilesQueryKey(id, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listFiles>>> = ({
+    signal,
+  }) => listFiles(id, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof listFiles>>, TError, TData> & {
+    queryKey: QueryKey;
+  };
+};
+
+export type ListFilesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listFiles>>
+>;
+export type ListFilesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List directory contents via SFTP
+ */
+
+export function useListFiles<
+  TData = Awaited<ReturnType<typeof listFiles>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  params: ListFilesParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listFiles>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListFilesQueryOptions(id, params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Read a file via SFTP (capped at 512KB)
+ */
+export const getGetFileContentUrl = (
+  id: string,
+  params: GetFileContentParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/servers/${id}/files/read?${stringifiedParams}`
+    : `/api/servers/${id}/files/read`;
+};
+
+export const getFileContent = async (
+  id: string,
+  params: GetFileContentParams,
+  options?: RequestInit,
+): Promise<FileContent> => {
+  return customFetch<FileContent>(getGetFileContentUrl(id, params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetFileContentQueryKey = (
+  id: string,
+  params?: GetFileContentParams,
+) => {
+  return [
+    `/api/servers/${id}/files/read`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getGetFileContentQueryOptions = <
+  TData = Awaited<ReturnType<typeof getFileContent>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  params: GetFileContentParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getFileContent>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetFileContentQueryKey(id, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getFileContent>>> = ({
+    signal,
+  }) => getFileContent(id, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getFileContent>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetFileContentQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getFileContent>>
+>;
+export type GetFileContentQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Read a file via SFTP (capped at 512KB)
+ */
+
+export function useGetFileContent<
+  TData = Awaited<ReturnType<typeof getFileContent>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  params: GetFileContentParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getFileContent>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetFileContentQueryOptions(id, params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary List nginx sites from sites-enabled and sites-available
+ */
+export const getGetNginxSitesUrl = (id: string) => {
+  return `/api/servers/${id}/nginx/sites`;
+};
+
+export const getNginxSites = async (
+  id: string,
+  options?: RequestInit,
+): Promise<NginxSite[]> => {
+  return customFetch<NginxSite[]>(getGetNginxSitesUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetNginxSitesQueryKey = (id: string) => {
+  return [`/api/servers/${id}/nginx/sites`] as const;
+};
+
+export const getGetNginxSitesQueryOptions = <
+  TData = Awaited<ReturnType<typeof getNginxSites>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getNginxSites>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetNginxSitesQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getNginxSites>>> = ({
+    signal,
+  }) => getNginxSites(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getNginxSites>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetNginxSitesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getNginxSites>>
+>;
+export type GetNginxSitesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List nginx sites from sites-enabled and sites-available
+ */
+
+export function useGetNginxSites<
+  TData = Awaited<ReturnType<typeof getNginxSites>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getNginxSites>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetNginxSitesQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get nginx config file content for a domain
+ */
+export const getGetNginxSiteConfigUrl = (id: string, domain: string) => {
+  return `/api/servers/${id}/nginx/sites/${domain}/config`;
+};
+
+export const getNginxSiteConfig = async (
+  id: string,
+  domain: string,
+  options?: RequestInit,
+): Promise<NginxSiteConfig> => {
+  return customFetch<NginxSiteConfig>(getGetNginxSiteConfigUrl(id, domain), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetNginxSiteConfigQueryKey = (id: string, domain: string) => {
+  return [`/api/servers/${id}/nginx/sites/${domain}/config`] as const;
+};
+
+export const getGetNginxSiteConfigQueryOptions = <
+  TData = Awaited<ReturnType<typeof getNginxSiteConfig>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  domain: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getNginxSiteConfig>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetNginxSiteConfigQueryKey(id, domain);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getNginxSiteConfig>>
+  > = ({ signal }) =>
+    getNginxSiteConfig(id, domain, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!(id && domain),
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getNginxSiteConfig>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetNginxSiteConfigQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getNginxSiteConfig>>
+>;
+export type GetNginxSiteConfigQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get nginx config file content for a domain
+ */
+
+export function useGetNginxSiteConfig<
+  TData = Awaited<ReturnType<typeof getNginxSiteConfig>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  domain: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getNginxSiteConfig>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetNginxSiteConfigQueryOptions(id, domain, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Test nginx config and reload (nginx -t && systemctl reload nginx)
+ */
+export const getReloadNginxUrl = (id: string) => {
+  return `/api/servers/${id}/nginx/reload`;
+};
+
+export const reloadNginx = async (
+  id: string,
+  options?: RequestInit,
+): Promise<NginxReloadResult> => {
+  return customFetch<NginxReloadResult>(getReloadNginxUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getReloadNginxMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reloadNginx>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof reloadNginx>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["reloadNginx"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof reloadNginx>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return reloadNginx(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReloadNginxMutationResult = NonNullable<
+  Awaited<ReturnType<typeof reloadNginx>>
+>;
+
+export type ReloadNginxMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Test nginx config and reload (nginx -t && systemctl reload nginx)
+ */
+export const useReloadNginx = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reloadNginx>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof reloadNginx>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getReloadNginxMutationOptions(options));
+};
+
+/**
+ * @summary List cron jobs for all site users and /etc/cron.d
+ */
+export const getGetCronJobsUrl = (id: string) => {
+  return `/api/servers/${id}/cron`;
+};
+
+export const getCronJobs = async (
+  id: string,
+  options?: RequestInit,
+): Promise<CronEntry[]> => {
+  return customFetch<CronEntry[]>(getGetCronJobsUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetCronJobsQueryKey = (id: string) => {
+  return [`/api/servers/${id}/cron`] as const;
+};
+
+export const getGetCronJobsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCronJobs>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getCronJobs>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetCronJobsQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getCronJobs>>> = ({
+    signal,
+  }) => getCronJobs(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCronJobs>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetCronJobsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCronJobs>>
+>;
+export type GetCronJobsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List cron jobs for all site users and /etc/cron.d
+ */
+
+export function useGetCronJobs<
+  TData = Awaited<ReturnType<typeof getCronJobs>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getCronJobs>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetCronJobsQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get UFW firewall rules
+ */
+export const getGetUfwRulesUrl = (id: string) => {
+  return `/api/servers/${id}/ufw`;
+};
+
+export const getUfwRules = async (
+  id: string,
+  options?: RequestInit,
+): Promise<UfwRule[]> => {
+  return customFetch<UfwRule[]>(getGetUfwRulesUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetUfwRulesQueryKey = (id: string) => {
+  return [`/api/servers/${id}/ufw`] as const;
+};
+
+export const getGetUfwRulesQueryOptions = <
+  TData = Awaited<ReturnType<typeof getUfwRules>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getUfwRules>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetUfwRulesQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getUfwRules>>> = ({
+    signal,
+  }) => getUfwRules(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getUfwRules>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetUfwRulesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getUfwRules>>
+>;
+export type GetUfwRulesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get UFW firewall rules
+ */
+
+export function useGetUfwRules<
+  TData = Awaited<ReturnType<typeof getUfwRules>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getUfwRules>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetUfwRulesQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary Get last 200 lines of a PM2 process log

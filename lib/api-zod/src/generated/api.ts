@@ -313,6 +313,120 @@ export const Pm2DeleteResponse = zod.object({
 });
 
 /**
+ * @summary List directory contents via SFTP
+ */
+export const ListFilesParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListFilesQueryParams = zod.object({
+  path: zod.coerce.string(),
+});
+
+export const ListFilesResponse = zod.object({
+  path: zod.string(),
+  entries: zod.array(
+    zod.object({
+      name: zod.string(),
+      path: zod.string(),
+      type: zod.enum(["file", "dir", "link"]),
+      size: zod.number(),
+      sizeHuman: zod.string(),
+      modified: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary Read a file via SFTP (capped at 512KB)
+ */
+export const GetFileContentParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetFileContentQueryParams = zod.object({
+  path: zod.coerce.string(),
+});
+
+export const GetFileContentResponse = zod.object({
+  path: zod.string(),
+  content: zod.string(),
+  truncated: zod.boolean(),
+});
+
+/**
+ * @summary List nginx sites from sites-enabled and sites-available
+ */
+export const GetNginxSitesParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetNginxSitesResponseItem = zod.object({
+  domain: zod.string(),
+  enabled: zod.boolean(),
+  configPath: zod.string(),
+  hasCloudPanel: zod.boolean(),
+});
+export const GetNginxSitesResponse = zod.array(GetNginxSitesResponseItem);
+
+/**
+ * @summary Get nginx config file content for a domain
+ */
+export const GetNginxSiteConfigParams = zod.object({
+  id: zod.coerce.string(),
+  domain: zod.coerce.string(),
+});
+
+export const GetNginxSiteConfigResponse = zod.object({
+  domain: zod.string(),
+  configPath: zod.string(),
+  content: zod.string(),
+});
+
+/**
+ * @summary Test nginx config and reload (nginx -t && systemctl reload nginx)
+ */
+export const ReloadNginxParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ReloadNginxResponse = zod.object({
+  success: zod.boolean(),
+  output: zod.string(),
+});
+
+/**
+ * @summary List cron jobs for all site users and /etc/cron.d
+ */
+export const GetCronJobsParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetCronJobsResponseItem = zod.object({
+  user: zod.string(),
+  schedule: zod.string(),
+  command: zod.string(),
+  source: zod.string(),
+});
+export const GetCronJobsResponse = zod.array(GetCronJobsResponseItem);
+
+/**
+ * @summary Get UFW firewall rules
+ */
+export const GetUfwRulesParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetUfwRulesResponseItem = zod.object({
+  num: zod.number(),
+  to: zod.string(),
+  action: zod.string(),
+  from: zod.string(),
+  proto: zod.string(),
+});
+export const GetUfwRulesResponse = zod.array(GetUfwRulesResponseItem);
+
+/**
  * @summary Get last 200 lines of a PM2 process log
  */
 export const GetPm2LogsParams = zod.object({
