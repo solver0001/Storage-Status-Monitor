@@ -405,10 +405,7 @@ export async function getPm2Logs(
 
   let logPath = defaultPath;
   try {
-    const jlistOut = await runCommand(
-      conn,
-      `sudo -u ${owner} bash -c "export NVM_DIR=\\$HOME/.nvm && [ -s \\$NVM_DIR/nvm.sh ] && source \\$NVM_DIR/nvm.sh 2>/dev/null; pm2 jlist 2>/dev/null || echo '[]'"`,
-    );
+    const jlistOut = await runCommand(conn, ALLOWED.pm2ListForUser(owner));
     const procs = JSON.parse(jlistOut.trim() || "[]");
     if (Array.isArray(procs)) {
       const proc = procs.find(
@@ -426,18 +423,12 @@ export async function getPm2Logs(
   } catch {
   }
 
-  let safePath: string;
   try {
-    safePath = shellEscapePath(logPath);
+    const lines = await runCommand(conn, ALLOWED.pm2ReadLog(owner, logPath));
+    return { lines: lines.trim(), logPath };
   } catch {
     return { lines: `(unsafe log path rejected)`, logPath };
   }
-
-  const lines = await runCommand(
-    conn,
-    `sudo -u ${owner} tail -n 200 ${safePath} 2>/dev/null || echo "(log file not found: ${safePath})"`,
-  );
-  return { lines: lines.trim(), logPath };
 }
 
 function formatBytes(bytes: number): string {
@@ -516,32 +507,58 @@ export async function listDirectory(
 
   return withSftp(conn, (sftp) => {
     return new Promise((resolve, reject) => {
-      sftp.readdir(normalized, (err, list) => {
-        if (err) return reject(err);
-        const entries: DirectoryEntry[] = (list || []).map((entry) => {
-          const mode = entry.attrs.mode ?? 0;
-          const ifmt = mode & 0o170000;
-          const isDir = ifmt === 0o040000;
-          const isLink = ifmt === 0o120000;
-          return {
-            name: entry.filename,
-            path: `${normalized.replace(/\/$/, "")}/${entry.filename}`,
-            type: isLink ? ("link" as const) : isDir ? ("dir" as const) : ("file" as const),
-            size: entry.attrs.size ?? 0,
-            sizeHuman: formatBytes(entry.attrs.size ?? 0),
-            modified: entry.attrs.mtime
-              ? new Date((entry.attrs.mtime as number) * 1000).toISOString()
-              : "",
-          };
-        });
-        entries.sort((a, b) => {
-          if (a.type !== b.type) {
-            if (a.type === "dir") return -1;
-            if (b.type === "dir") return 1;
+      let realpathDone = false;
+
+      const doReaddir = (canonicalPath?: string) => {
+        if (canonicalPath) {
+          const allowed = ALLOWED_PATH_PREFIXES.some(
+            (prefix) => canonicalPath === prefix || canonicalPath.startsWith(prefix + "/"),
+          );
+          if (!allowed) {
+            return reject(new Error(`Canonical path '${canonicalPath}' escapes allowed directories`));
           }
-          return a.name.localeCompare(b.name);
+        }
+        sftp.readdir(normalized, (err, list) => {
+          if (err) return reject(err);
+          const entries: DirectoryEntry[] = (list || []).map((entry) => {
+            const mode = entry.attrs.mode ?? 0;
+            const ifmt = mode & 0o170000;
+            const isDir = ifmt === 0o040000;
+            const isLink = ifmt === 0o120000;
+            return {
+              name: entry.filename,
+              path: `${normalized.replace(/\/$/, "")}/${entry.filename}`,
+              type: isLink ? ("link" as const) : isDir ? ("dir" as const) : ("file" as const),
+              size: entry.attrs.size ?? 0,
+              sizeHuman: formatBytes(entry.attrs.size ?? 0),
+              modified: entry.attrs.mtime
+                ? new Date((entry.attrs.mtime as number) * 1000).toISOString()
+                : "",
+            };
+          });
+          entries.sort((a, b) => {
+            if (a.type !== b.type) {
+              if (a.type === "dir") return -1;
+              if (b.type === "dir") return 1;
+            }
+            return a.name.localeCompare(b.name);
+          });
+          resolve({ path: normalized, entries });
         });
-        resolve({ path: normalized, entries });
+      };
+
+      const realpathTimeout = setTimeout(() => {
+        if (!realpathDone) {
+          realpathDone = true;
+          doReaddir();
+        }
+      }, 5000);
+
+      sftp.realpath(normalized, (rpErr, canonical) => {
+        if (realpathDone) return;
+        clearTimeout(realpathTimeout);
+        realpathDone = true;
+        doReaddir(rpErr ? undefined : canonical);
       });
     });
   });
@@ -557,24 +574,50 @@ export async function readSftpFile(
 
   return withSftp(conn, (sftp) => {
     return new Promise((resolve, reject) => {
-      sftp.stat(path, (statErr, attrs) => {
-        const fileSize = statErr ? 0 : (attrs.size ?? 0);
-        const truncated = fileSize > MAX_FILE_READ;
-        const streamOpts = truncated ? { start: 0, end: MAX_FILE_READ - 1 } : {};
-        const stream = sftp.createReadStream(path, streamOpts);
-        const chunks: Buffer[] = [];
+      let realpathDone = false;
 
-        stream.on("data", (chunk: Buffer) => {
-          chunks.push(chunk);
-        });
-        stream.on("close", () => {
-          resolve({
-            path,
-            content: Buffer.concat(chunks).toString("utf8"),
-            truncated,
+      const doRead = (canonicalPath?: string) => {
+        if (canonicalPath) {
+          const allowed = ALLOWED_PATH_PREFIXES.some(
+            (prefix) => canonicalPath === prefix || canonicalPath.startsWith(prefix + "/"),
+          );
+          if (!allowed) {
+            return reject(new Error(`Canonical path '${canonicalPath}' escapes allowed directories`));
+          }
+        }
+        sftp.stat(path, (statErr, attrs) => {
+          const fileSize = statErr ? 0 : (attrs.size ?? 0);
+          const truncated = fileSize > MAX_FILE_READ;
+          const streamOpts = truncated ? { start: 0, end: MAX_FILE_READ - 1 } : {};
+          const stream = sftp.createReadStream(path, streamOpts);
+          const chunks: Buffer[] = [];
+
+          stream.on("data", (chunk: Buffer) => {
+            chunks.push(chunk);
           });
+          stream.on("close", () => {
+            resolve({
+              path,
+              content: Buffer.concat(chunks).toString("utf8"),
+              truncated,
+            });
+          });
+          stream.on("error", reject);
         });
-        stream.on("error", reject);
+      };
+
+      const realpathTimeout = setTimeout(() => {
+        if (!realpathDone) {
+          realpathDone = true;
+          doRead();
+        }
+      }, 5000);
+
+      sftp.realpath(path, (rpErr, canonical) => {
+        if (realpathDone) return;
+        clearTimeout(realpathTimeout);
+        realpathDone = true;
+        doRead(rpErr ? undefined : canonical);
       });
     });
   });
@@ -600,14 +643,25 @@ export async function getNginxSites(
   const enabledPart = sep >= 0 ? out.slice(0, sep) : out;
   const availablePart = sep >= 0 ? out.slice(sep + 4) : "";
 
-  const enabledFiles = new Set(enabledPart.trim().split("\n").filter(Boolean));
+  // enabledPart lines are "linkname=resolvedPath" (from new nginxListEnabled command)
+  const enabledMap = new Map<string, string>();
+  for (const line of enabledPart.trim().split("\n").filter(Boolean)) {
+    const eqIdx = line.indexOf("=");
+    if (eqIdx < 0) continue;
+    const linkName = line.slice(0, eqIdx).trim();
+    const resolvedPath = line.slice(eqIdx + 1).trim();
+    if (linkName && resolvedPath) enabledMap.set(linkName, resolvedPath);
+  }
+
   const availableFiles = new Set(availablePart.trim().split("\n").filter(Boolean));
 
-  const domainMap = new Map<string, { filename: string; enabled: boolean }>();
-  for (const f of enabledFiles) {
+  const domainMap = new Map<string, { filename: string; enabled: boolean; resolvedConfigPath?: string }>();
+  for (const [f, resolved] of enabledMap) {
     if (f === "default" || f === "." || f === "..") continue;
     const domain = f.replace(/\.conf$/, "");
-    if (DOMAIN_RE.test(domain)) domainMap.set(domain, { filename: f, enabled: true });
+    if (DOMAIN_RE.test(domain)) {
+      domainMap.set(domain, { filename: f, enabled: true, resolvedConfigPath: resolved });
+    }
   }
   for (const f of availableFiles) {
     if (f === "default" || f === "." || f === "..") continue;
@@ -636,12 +690,13 @@ export async function getNginxSites(
 
   return domains
     .map((domain) => {
-      const { filename, enabled } = domainMap.get(domain)!;
+      const { filename, enabled, resolvedConfigPath } = domainMap.get(domain)!;
       const dir = enabled ? "sites-enabled" : "sites-available";
+      const fallbackPath = `/etc/nginx/${dir}/${filename}`;
       return {
         domain,
         enabled,
-        configPath: `/etc/nginx/${dir}/${filename}`,
+        configPath: resolvedConfigPath ?? fallbackPath,
         hasCloudPanel: cloudPanelSet.has(domain),
       };
     })

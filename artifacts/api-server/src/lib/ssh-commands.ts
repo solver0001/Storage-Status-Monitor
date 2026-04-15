@@ -80,6 +80,13 @@ export const ALLOWED = {
       `pm2 ${action} ${processName} 2>&1"`
     );
   },
+  pm2ReadLog: (user: string, logPath: string) => {
+    assertUsername(user);
+    const PM2_LOG_RE = /^\/home\/[\w\-]+\/\.pm2\/logs\/[\w\-.]+-(?:out|error)\.log$/;
+    if (!PM2_LOG_RE.test(logPath))
+      throw new Error(`PM2 log path not allowed: ${logPath}`);
+    return `sudo -u ${user} tail -n 200 '${logPath}' 2>/dev/null || echo "(log file not found: ${logPath})"`;
+  },
 
   // ── Sites (home dirs) ──────────────────────────────────────────────────────
   listHomeUsers: () => "ls /home/ 2>/dev/null",
@@ -87,7 +94,7 @@ export const ALLOWED = {
 
   // ── Nginx ──────────────────────────────────────────────────────────────────
   nginxListEnabled: () =>
-    "ls /etc/nginx/sites-enabled/ 2>/dev/null; echo '==='; ls /etc/nginx/sites-available/ 2>/dev/null",
+    "for f in /etc/nginx/sites-enabled/*; do [ -f \"$f\" ] || [ -L \"$f\" ] && echo \"$(basename \"$f\")=$(readlink -f \"$f\" 2>/dev/null || realpath \"$f\" 2>/dev/null || echo \"$f\")\"; done 2>/dev/null; echo '==='; ls /etc/nginx/sites-available/ 2>/dev/null",
   nginxCloudPanelCheck: () =>
     "command -v clpctl >/dev/null 2>&1 && clpctl site:list --format=text 2>/dev/null || echo ''",
   nginxDirCheck: (domains: string[]) => {
