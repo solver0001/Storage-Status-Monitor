@@ -659,8 +659,11 @@ export async function getNginxSites(
   if (domains.length > 0) {
     const clpctlOut = await runCommand(conn, ALLOWED.nginxCloudPanelCheck()).catch(() => "");
     if (clpctlOut.trim()) {
+      // Tokenize output (clpctl uses pipe/space delimiters) and exact-match
+      // each domain to prevent "example.com" from matching "sub.example.com".
+      const clpctlTokens = new Set(clpctlOut.split(/[\s|,;]+/).filter(Boolean));
       for (const domain of domains) {
-        if (clpctlOut.includes(domain)) cloudPanelSet.add(domain);
+        if (clpctlTokens.has(domain)) cloudPanelSet.add(domain);
       }
     } else {
       const validDomains = domains.filter((d) => DOMAIN_RE.test(d));
@@ -727,9 +730,18 @@ function parseCronLines(
   return text
     .split("\n")
     .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith("#") && !l.startsWith("MAILTO") && !l.startsWith("PATH") && !l.startsWith("SHELL") && !l.startsWith("HOME") && !l.startsWith("@"))
+    .filter((l) => l && !l.startsWith("#") && !l.startsWith("MAILTO") && !l.startsWith("PATH") && !l.startsWith("SHELL") && !l.startsWith("HOME"))
     .map((line) => {
       const parts = line.split(/\s+/);
+      // Handle @keyword entries: @reboot/@daily/@weekly/etc.
+      if (parts[0]?.startsWith("@")) {
+        if (parts.length < 2) return null;
+        const schedule = parts[0];
+        if (hasSysUserField && parts.length >= 3) {
+          return { user: parts[1] || defaultUser, schedule, command: parts.slice(2).join(" "), source };
+        }
+        return { user: defaultUser, schedule, command: parts.slice(1).join(" "), source };
+      }
       if (hasSysUserField) {
         if (parts.length < 7) return null;
         return {
